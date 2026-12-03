@@ -125,22 +125,17 @@ const cards=events=>'<div class="cards">'+(events.length?events.map(eventCard).j
 function discover(){
   const filtered=live().filter(event=>matches(event,filters)).sort(byDate);
   if(!campusCode&&campuses.length)campusCode=state.profile.university||campuses[0][0];
-  const selected=campus(campusCode)||campuses[0];
-  const day=filters.when||today;
-  const areaEvents=live().filter(event=>event.university===campusCode
-    &&matches(event,{...filters,when:campusPeriod==='Upcoming'?filters.when:''})
-    &&(campusPeriod==='Upcoming'||(campusPeriod==='Selected day'?event.date===day:event.date>=day&&event.date<=offset(day,6)))).sort(byDate);
   const mapButtons=[['+','zoom-in','Zoom in'],['−','zoom-out','Zoom out'],['⟳','rotate','Rotate map'],['◒','tilt','Tilt map'],['⌂','reset','Reset map']].map(([label,id,title])=>'<button class="btn compact" type="button" data-map="'+id+'" aria-label="'+title+'" title="'+title+'">'+label+'</button>').join('');
   main.innerHTML='<div class="intro"><div><div class="eyebrow">Malaysia’s university event network</div><h1>Discover <span class="accent">campus events.</span></h1><p>Find events, meet teammates and explore universities across Malaysia.</p></div><div class="countbox"><b>'+campuses.length+'</b> campuses on the map</div></div>'
   +'<div class="toolbar"><label class="search">'+icon('search')+'<input id="event-search" aria-label="Search events" placeholder="Search events, campuses or interests" value="'+esc(filters.search)+'"></label><select aria-label="Category" data-filter="category">'+opts([['','All categories'],...categories],filters.category)+'</select><select aria-label="State or campus" data-filter="university">'+opts([['','All states'],...campuses.map(item=>[item[0],item[2]])],filters.university)+'</select><input type="date" aria-label="Event date" data-filter="when" value="'+esc(filters.when)+'">'+(filters.when?button('Clear date','clear-date','','compact'):'')+'</div>'
   +'<section class="map-shell" aria-label="University event map"><div class="map-head"><strong>'+icon('pin')+' Malaysia campus map</strong>'+button(listMode?'Show 3D map':'Campus list','map-mode','','compact')+'</div><div class="map-body">'
   +(listMode?'<div class="panel stack">'+campuses.map(([code,name,stateName])=>button(esc(code+' · '+name+' · '+stateName),'campus',code,'compact','aria-pressed="'+String(code===campusCode)+'"')).join('')+'</div>':'<div class="map-stage"><canvas tabindex="0" aria-label="Perspective campus map. Use arrow keys to pan or use Campus list."></canvas><div class="pins"></div><div class="map-controls">'+mapButtons+'</div><span class="map-credit">Made with Natural Earth</span></div>')
-  +'<div class="campus-panel"><span class="tag">'+esc(selected[2])+'</span><h3>'+esc(selected[1])+'</h3><label>Campus<select id="campus-choice">'+opts(campuses.map(([code,name])=>[code,code+' · '+name]),campusCode)+'</select></label><label>Show events<select id="campus-period">'+opts(['Upcoming','Selected day','Selected week'],campusPeriod)+'</select></label><div class="campus-events">'+(areaEvents.length?areaEvents.slice(0,4).map(event=>button(esc(event.title),'details',event.id,'compact')).join(''):'<small>No matching campus events.</small>')+'</div></div></div></section>'
+  +'</div></section>'
   +'<div class="section-title"><h2>Upcoming and ongoing</h2><small>'+filtered.length+' '+(filtered.length===1?'event':'events')+'</small></div>'+cards(filtered);
   installCampusPreview(campusCode);
   if(!listMode){
     const counts=Object.fromEntries(campuses.map(([code])=>[code,filtered.filter(event=>event.university===code).length]));
-    mapCleanup=mountCampusMap(main.querySelector('.map-stage'),campusCode,counts,code=>{campusCode=code;render();main.querySelector('#campus-choice')?.focus();});
+    mapCleanup=mountCampusMap(main.querySelector('.map-stage'),campusCode,counts,code=>{campusCode=code;render();});
   }
 }
 // --- Event detail and team pop-outs ---------------------------------------
