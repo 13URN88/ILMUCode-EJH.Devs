@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Explore university events across Malaysia in the Eventlane interactive prototype.">
+<meta name="theme-color" content="#101420">
+<title>Eventlane — University events across Malaysia</title>
+<link rel="stylesheet" href="./style.css">
+<script defer src="./geography.js"></script><script defer src="/api/directory.js"></script><script defer src="./data.js"></script><script defer src="./map.js"></script><script defer src="./app.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="layout">
+<aside class="sidebar">
+<a class="brand" href="#discover"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>Eventlane</a>
+<div class="side-body" id="navigation"></div>
+<div class="side-foot"><span class="demo-dot"></span> Interactive prototype</div>
+</aside>
+<div class="workspace">
+<header class="topbar"><div class="breadcrumbs"><span>Eventlane</span><span aria-hidden="true">/</span><strong id="crumb">Discover</strong></div><div id="account"></div></header>
+<main id="main" tabindex="-1"></main>
+<footer>Eventlane · Demonstration data only</footer>
+</div>
+</div>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+</body></html>
