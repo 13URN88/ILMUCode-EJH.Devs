@@ -40,8 +40,19 @@ function capacityBar(t){
  const n=size(t);
  return '<progress aria-label="Team capacity" max="'+t.capacity+'" value="'+n+'"></progress><div class="tm-crew">'+members(t).slice(0,3).map(x=>'<b>'+esc(initials(x))+'</b>').join('')+Array.from({length:Math.min(2,t.capacity-n)},()=>'<b class="vacant">+</b>').join('')+'<small>'+n+'/'+t.capacity+' team '+(n===t.capacity?'full':'so far')+'</small></div>';
 }
+function teamDistance(t){
+  const event=eventById(t.event);
+  const from=campus(state.profile.university),to=event&&campus(event.university);
+  if(!from||!to)return '';
+  const [lng1,lat1]=from.slice(3),[lng2,lat2]=to.slice(3);
+  const R=6371,rad=d=>d*Math.PI/180;
+  const dLat=rad(lat2-lat1),dLng=rad(lng2-lng1);
+  const a=Math.sin(dLat/2)**2+Math.cos(rad(lat1))*Math.cos(rad(lat2))*Math.sin(dLng/2)**2;
+  const km=Math.round(2*R*Math.asin(Math.sqrt(a)));
+  return from[0]===to[0]?'Same campus · '+to[2]:km+' km from your campus · '+to[2];
+}
 function teamCard(t){
- return '<article class="tm-card">'+teamButton(t.name,'detail',t.id,'title')+'<small>Hosted by '+esc(hostName(t))+' · '+esc(t.skills)+'</small>'+capacityBar(t)+teamButton(t.member?'View team':size(t)>=t.capacity?'Full':t.requested?'Requested':'Join','detail',t.id,'corner')+'</article>';
+ return '<article class="tm-card">'+teamButton(t.name,'detail',t.id,'title')+'<small>Hosted by '+esc(hostName(t))+' · '+esc(t.skills)+'</small>'+(t.distance===undefined?'<small class="tm-dist">'+esc(teamDistance(t))+'</small>':'')+(t.distance||'')+capacityBar(t)+teamButton(t.member?'View team':size(t)>=t.capacity?'Full':t.requested?'Requested':'Join','detail',t.id,'corner')+'</article>';
 }
 let teamFilter='All';
 const family=e=>({Technology:'Hackathon',Sports:'Sports',Culture:'Creative'}[e.category]||e.category);
@@ -67,16 +78,16 @@ function teamScreen(view,id){
  const events=live().sort(byDate);
  body=teamButton('‹ Cancel',e?'event':'home',e?.id,'back')+'<h1>Host a team</h1><form id="team-create" class="stack"><label>Event<select name="event">'+opts(events.map(x=>[x.id,x.title]),e?.id)+'</select></label><label>Team name<input name="name" maxlength="60" placeholder="e.g. Team ByteBandits" required></label><label>Team size needed</label><div class="tm-step">'+teamButton('−','minus')+'<input aria-label="Team size" name="capacity" type="number" min="2" max="20" value="3" required>'+teamButton('+','plus')+'</div><fieldset><legend>Roles / skills you need</legend>'+['UI/UX','Backend','Frontend','Video','Sports','Research'].map(s=>'<label class="tm-chip"><input type="checkbox" name="skill" value="'+s+'">'+s+'</label>').join('')+'</fieldset><label>Short description<textarea required name="about" maxlength="500" placeholder="What are you building? What kind of teammates do you need?"></textarea></label><fieldset><legend>Who can join</legend><label class="tm-chip"><input type="radio" name="policy" value="open" checked>Anyone</label><label class="tm-chip"><input type="radio" name="policy" value="request">Request to join</label></fieldset><button class="tm-btn">Create team</button></form>';
  }else if(view==='detail'&&t&&e){
- body=teamButton('‹ Teams','event',e.id,'back')+'<h1>'+esc(t.name)+'</h1><p>'+esc(e.title)+' · Hosted by '+esc(hostName(t))+'</p><article class="tm-card">'+capacityBar(t)+'<small>'+(t.capacity-size(t))+' spots left</small></article><h2>Members</h2>'+members(t).map((n,i)=>'<div class="tm-person"><b>'+esc(initials(n))+'</b>'+esc(n)+(i===0?' · Host':'')+'</div>').join('')+'<h2>Looking for</h2>'+t.skills.split(/,|·/).map(s=>'<span class="tm-pill">'+esc(s.trim())+'</span>').join('')+'<h2>About</h2><p>'+esc(t.about||'Contact the host for team details.')+'</p><div class="tm-actions">'+(!t.host?teamButton('Message host','message',id,'secondary')+teamButton(t.member?'Leave team':t.requested?'Cancel request':size(t)>=t.capacity?'Full':t.policy==='request'?'Request to join':'Join this team','join',id):status('You host this team'))+'</div>';
+ body=teamButton('‹ Teams','event',e.id,'back')+'<h1>'+esc(t.name)+'</h1><p>'+esc(e.title)+' · Hosted by '+esc(hostName(t))+'</p><p class="muted">'+esc(teamDistance(t))+'</p><article class="tm-card">'+capacityBar(t)+'<small>'+(t.capacity-size(t))+' spots left</small></article><h2>Members</h2>'+members(t).map((n,i)=>'<div class="tm-person"><b>'+esc(initials(n))+'</b>'+esc(n)+(i===0?' · Host':'')+'</div>').join('')+'<h2>Looking for</h2>'+t.skills.split(/,|·/).map(s=>'<span class="tm-pill">'+esc(s.trim())+'</span>').join('')+'<h2>About</h2><p>'+esc(t.about||'Contact the host for team details.')+'</p><div class="tm-actions">'+(!t.host?teamButton('Message host','message',id,'secondary')+teamButton(t.member?'Leave team':t.requested?'Cancel request':size(t)>=t.capacity?'Full':t.policy==='request'?'Request to join':'Join this team','join',id):status('You host this team'))+'</div>';
  }else if(view==='event'&&e){
  const list=teams.filter(t=>t.event===id);
  body=teamButton('‹ Discover','home','','back')+'<div class="tm-hero"><h1>'+esc(e.title)+'</h1><p>'+dateText(e.date)+' · '+esc(e.venue)+'</p></div><nav class="tm-tabs">'+['details','teams','schedule'].map(tab=>'<a class="tm-pill '+(tab==='teams'?'on':'')+'" href="?event='+encodeURIComponent(id)+'&tab='+tab+'#event">'+(tab==='teams'?'Teams ('+list.length+')':tab==='details'?'Details':'Schedule')+'</a>').join('')+'</nav><h2>Teams for this event only</h2><div class="tm-grid">'+(list.map(teamCard).join('')||empty('No teams yet.'))+'</div>'+teamButton('+ Host a team','host',id,'host');
  }else if(view==='mine'){
- body='<h1>My Teams</h1><div class="tm-grid">'+(teams.filter(t=>t.member||t.requested).map(teamCard).join('')||empty('Join or host a team to see it here.'))+'</div>';
+ body='<h1 style="margin-bottom:18px">My Teams</h1><div class="tm-grid">'+(teams.filter(t=>t.member||t.requested).map(teamCard).join('')||empty('Join or host a team to see it here.'))+'</div>';
  }else{
  body='<h1>Welcome back</h1><p>Find a team for upcoming events</p><div class="tm-tabs">'+['All','Hackathon','Sports','Creative'].map(f=>teamButton(f,'filter',f,'pill '+(teamFilter===f?'selected':''))).join('')+'</div><h2>Events looking for teammates</h2><div class="tm-grid">'+recruiting()+'</div>'+teamButton('+ Host a team','host','','host');
  }
- main.innerHTML='<section class="tm screen '+(view==='host'||view==='detail'?'narrow':'')+'">'+body+'<nav class="tm-bottom">'+button('Home','go','discover')+teamButton('Discover','home')+teamButton('My Teams','mine')+button('Profile','go','profile')+'</nav></section>';
+ main.innerHTML='<section class="tm screen '+(view==='host'||view==='detail'?'narrow':'')+'"><nav class="tm-top">'+teamButton('Discover','home')+teamButton('My Teams','mine')+'</nav>'+body+'</section>';
 }
 document.addEventListener('click',ev=>{
  const b=ev.target.closest('[data-tv]');if(!b||role!=='student')return;

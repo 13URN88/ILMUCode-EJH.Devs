@@ -28,7 +28,7 @@ function mountCampusMap(stage, selected, counts, onSelect) {
     canvas.width=Math.round(width*dpr);
     canvas.height=Math.round(height*dpr);
     context.scale(dpr,dpr);
-    const scale=Math.min(width/23,height/13)*view.zoom;
+    const scale=Math.min(width/17,height/12)*view.zoom;
     const sin=Math.sin(view.yaw), cos=Math.cos(view.yaw);
     const project=(lng,lat,z=0)=>{
       const x=(lng-108.2)*scale,y=(3.4-lat)*scale;
