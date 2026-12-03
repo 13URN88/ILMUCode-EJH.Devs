@@ -17,8 +17,8 @@ def _from_env_file() -> None:
 
 _from_env_file()
 
-SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
-SUPABASE_KEY = os.environ.get("SUPABASE_KEY", os.environ.get("SUPABASE_ANON_KEY", ""))
+SUPABASE_URL = os.environ.get("SUPABASE_URL", "https://zfroyiclcomsijnnsrxp.supabase.co").rstrip("/")
+SUPABASE_KEY = os.environ.get("SUPABASE_KEY", os.environ.get("SUPABASE_ANON_KEY", "sb_publishable_F_EFlJuUQy5JR1I2e30iKA_9rclPGxL"))
 
 STUDENT_UUID = os.environ.get("EVENTLANE_STUDENT_UUID", "00000000-0000-0000-0000-000000000001")
 ADMIN_UUID = os.environ.get("EVENTLANE_ADMIN_UUID", "00000000-0000-0000-0000-000000000002")

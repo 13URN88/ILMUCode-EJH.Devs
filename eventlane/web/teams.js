@@ -2,7 +2,7 @@
 // the database schema has no team-hosting table; membership rules are validated
 // by the Python server before any change is applied.
 function eventLink(event,tab='details',label='Register for event'){
-  return '<a class="btn compact" target="_blank" rel="opener" href="?event='+encodeURIComponent(event.id)+'&tab='+tab+'#event">'+esc(label)+'</a>';
+  return button(label,'event-page',event.id,'compact','data-tab="'+esc(tab)+'"');
 }
 function eventPage(id){
   const e=eventById(id);
@@ -86,30 +86,59 @@ function teamScreen(view,id){
  main.innerHTML='<section class="tm screen '+(view==='host'||view==='detail'?'narrow':'')+'">'+body+'<nav class="tm-bottom">'+button('Home','go','discover')+teamButton('Discover','home')+teamButton('My Teams','mine')+button('Profile','go','profile')+'</nav></section>';
 }
 document.addEventListener('click',ev=>{
- const b=ev.target.closest('[data-tv]');if(!b||role!=='student')return;
+ const b=ev.target.closest('[data-tv]');
+ if(!b)return;
+ // Join/host clicks inside the team pop-out prompt sign-in instead of
+
+ const inTeamPopout=typeof teamPopout!=='undefined'&&teamPopout.open&&teamPopout.contains(b);
+ if(role!=='student'){
+   if(inTeamPopout&&['join','host','detail'].includes(b.dataset.tv)){
+     pendingEvent=popoutEventId||'';
+     teamPopout.wasOpen=true;
+     showDialog('Sign in to continue',loginPanel('login','event'));
+   }
+   return;
+ }
  const v=b.dataset.tv,id=b.dataset.key;
  if(v==='minus'||v==='plus'){const input=b.form.elements.capacity;input.value=Math.max(2,Math.min(20,Number(input.value)+(v==='plus'?1:-1)));return;}
  if(v==='filter'){teamFilter=id;teamScreen('home','');return;}
+ // Inside the team pop-out, team interactions stay in the pop-out.
+ // (inTeamPopout was computed before the sign-in branch above.)
  const t=teamRecords().find(t=>t.id===id);
- if(v==='message'&&t){showDialog('Message '+hostName(t),'<form id="team-message" class="stack" data-key="'+esc(id)+'"><p class="note">Demo conversation saved in this browser.</p>'+(t.messages||[]).map(m=>'<p>'+esc(m)+'</p>').join('')+'<label>Message<textarea required maxlength="500" name="message"></textarea></label><button class="tm-btn">Send message</button></form>');return;}
+ if(v==='message'&&t){showDialog('Message '+hostName(t),'<form id="team-message" class="stack" data-key="'+esc(id)+'"><p class="note">Conversation saved in this browser.</p>'+(t.messages||[]).map(m=>'<p>'+esc(m)+'</p>').join('')+'<label>Message<textarea required maxlength="500" name="message"></textarea></label><button class="tm-btn">Send message</button></form>');return;}
  if(v==='join'&&t){
  applyDecision('teams/'+encodeURIComponent(id)+'/membership',
    {teams:teamRecords(),join:!(t.member||t.requested)}, updated=> {
-     Object.assign(t,updated);render();
+     Object.assign(t,updated);
+     if(inTeamPopout)showTeamPopout();
+     else render();
    });
  return;
  }
+ if(inTeamPopout&&(v==='detail')&&t){renderTeamPopoutDetail(id);return;}
+ if(inTeamPopout&&v==='back'){showTeamPopout();return;}
  teamGo(v,id);
 });
 document.addEventListener('submit',ev=>{
- const form=ev.target;if(role!=='student'||!['team-create','team-message'].includes(form.id))return;
+ const form=ev.target;if(!['team-create','team-message'].includes(form.id))return;
+ if(role!=='student'){
+   if(teamPopout?.open&&teamPopout.contains(form)){
+     pendingEvent=popoutEventId||'';
+     teamPopout.wasOpen=true;
+     showDialog('Sign in to continue',loginPanel('login','event'));
+   }
+   return;
+ }
  ev.preventDefault();const d=new FormData(form);
- if(form.id==='team-message'){const t=teamRecords().find(x=>x.id===form.dataset.key);const msg=d.get('message').trim();if(!msg)return;(t.messages||=[]).push(msg);dialog.close();toast('Demo message saved.');return;}
+ const inTeamPopout=typeof teamPopout!=='undefined'&&teamPopout.open&&teamPopout.contains(form);
+ if(form.id==='team-message'){const t=teamRecords().find(x=>x.id===form.dataset.key);const msg=d.get('message').trim();if(!msg)return;(t.messages||=[]).push(msg);dialog.close();toast('Message sent.');return;}
  const event=d.get('event'),skills=d.getAll('skill'),name=d.get('name').trim(),about=d.get('about').trim();
  if(!skills.length||!name||!about)return toast('Add a name, description and at least one skill.');
  const draft={event,name,skills:skills.join(', '),capacity:Number(d.get('capacity')),about,policy:d.get('policy')};
  applyDecision('teams',{teams:teamRecords(),draft},team=>{
-   teamRecords().push(team);teamGo('detail',team.id);
+   teamRecords().push(team);
+   if(inTeamPopout)renderTeamPopoutDetail(team.id);
+   else teamGo('detail',team.id);
  });
 });
 window.addEventListener('popstate',()=>{if(route()==='teams')render();});

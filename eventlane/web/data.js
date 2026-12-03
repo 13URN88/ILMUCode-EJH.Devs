@@ -15,17 +15,26 @@ let campuses = [];
 let categories = [];
 let teammates = [];
 const campus = code => campuses.find(item=>item[0]===code);
+function unauthorized(response){
+  if(response.status===401)window.dispatchEvent(new Event('eventlane:unauthorized'));
+}
+async function get(path){
+  const response=await fetch('/api/'+path);
+  if(!response.ok){
+    unauthorized(response);
+    const error=new Error(response.status===401?'Your session has expired. Sign in again.':'Could not load data.');
+    error.status=response.status;
+    throw error;
+  }
+  return response.json();
+}
 async function loadBootstrap(){
-  const response = await fetch('/api/bootstrap');
-  if(!response.ok) throw new Error('bootstrap failed');
-  const data = await response.json();
+  const data = await get('bootstrap');
   campuses = data.campuses.map(row=>[row.campus_code,row.name,row.state,Number(row.longitude),Number(row.latitude)]);
   categories = data.categories;
 }
 async function loadTeammates(){
-  const response = await fetch('/api/teammates');
-  if(!response.ok) return;
-  const rows = await response.json();
+  const rows = await get('teammates');
   teammates = rows.map(row=>({id:row.teammate_id,name:row.display_name,university:row.campus_code,skills:row.skills||'',interest:row.interests||''}));
 }
 async function api(path,payload){
@@ -35,12 +44,15 @@ async function api(path,payload){
     body: JSON.stringify(payload)
   });
   const result = await response.json().catch(()=>({}));
-  if(!response.ok) throw new Error(typeof result.detail==='string'?result.detail:'Check the submitted values.');
+  if(!response.ok){
+    if(!['session','signup','session/end'].includes(path))unauthorized(response);
+    const error=new Error(typeof result.detail==='string'?result.detail:'Check the submitted values.');
+    error.status=response.status;
+    throw error;
+  }
   return result;
 }
 async function fetchState(){
-  const response = await fetch('/api/state');
-  if(response.status===401) return null;
-  if(!response.ok) throw new Error('state failed');
-  return response.json();
+  try{return await get('state');}
+  catch(error){if(error.status===401)return null;throw error;}
 }

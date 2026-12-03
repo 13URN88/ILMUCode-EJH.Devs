@@ -53,9 +53,10 @@ class SupabaseStore:
     def _headers(self, prefer: str | None = None) -> dict[str, str]:
         headers = {
             "apikey": self.key,
-            "Authorization": f"Bearer {self.key}",
             "Content-Type": "application/json",
         }
+        if self.key.startswith("eyJ"):
+            headers["Authorization"] = f"Bearer {self.key}"
         if prefer:
             headers["Prefer"] = prefer
         return headers
@@ -262,6 +263,91 @@ class SupabaseStore:
         }
         self._request("POST", "user_sessions", json=session)
         return {"token": token, "session": session}
+
+    def sign_in_with_password(self, email: str, password: str) -> dict[str, Any]:
+        """Authenticate against Supabase Auth and return the application session."""
+        try:
+            response = self.client.post(
+                "/auth/v1/token?grant_type=password",
+                headers={"apikey": self.key, "Content-Type": "application/json"},
+                json={"email": email, "password": password},
+                timeout=30.0,
+            )
+        except httpx.HTTPError as error:
+            raise StoreError(f"Could not reach Supabase Auth: {error}", status_code=502) from error
+        if response.status_code != 200:
+            try:
+                code = response.json().get("error_code")
+            except ValueError:
+                code = None
+            if code == "email_not_confirmed":
+                raise StoreError("Confirm your account from the email link, then sign in.", status_code=401)
+            raise StoreError("Incorrect email or password.", status_code=401)
+        auth_user = response.json()
+        user_id = auth_user["user"]["id"]
+        email = auth_user["user"].get("email", email)
+
+        # Ensure a profile row exists (the signup trigger normally creates one).
+        profile = self._get_one("profiles", {"user_id": f"eq.{user_id}"})
+        if not profile:
+            display_name = (auth_user["user"].get("user_metadata") or {}).get("display_name") or email.split("@")[0]
+            self._request(
+                "POST",
+                "profiles",
+                json={
+                    "user_id": user_id,
+                    "role": "student",
+                    "display_name": display_name,
+                    "created_at": _iso(_now()),
+                    "updated_at": _iso(_now()),
+                },
+            )
+            profile = self._must(self._get_one("profiles", {"user_id": f"eq.{user_id}"}), "Profile")
+        return profile
+
+    def sign_up(self, email: str, password: str, display_name: str) -> dict[str, Any]:
+        """Create a Supabase Auth account, then its profile row."""
+        try:
+            response = self.client.post(
+                "/auth/v1/signup",
+                headers={"apikey": self.key, "Content-Type": "application/json"},
+                json={"email": email, "password": password, "data": {"display_name": display_name}},
+                timeout=30.0,
+            )
+        except httpx.HTTPError as error:
+            raise StoreError(f"Could not reach Supabase Auth: {error}", status_code=502) from error
+        if response.status_code != 200:
+            try:
+                detail = response.json().get("msg") or response.text
+            except ValueError:
+                detail = response.text
+            raise StoreError(f"Could not create the account: {detail}", status_code=422)
+        auth_user = response.json()
+        user = auth_user.get("user") or {}
+        if not user.get("id") or not auth_user.get("access_token"):
+            # Supabase returns a user without a session when email confirmation
+            # is enabled. Do not create an application session until the user
+            # has completed that verification step.
+            raise StoreError(
+                "Account created. Check your email for a confirmation link, then sign in.",
+                status_code=422,
+            )
+        user_id = user["id"]
+        profile = self._get_one("profiles", {"user_id": f"eq.{user_id}"})
+        if not profile:
+            self._request(
+                "POST",
+                "profiles",
+                json={
+                    "user_id": user_id,
+                    "role": "student",
+                    "display_name": display_name or email.split("@")[0],
+                    "created_at": _iso(_now()),
+                    "updated_at": _iso(_now()),
+                },
+            )
+            profile = self._must(self._get_one("profiles", {"user_id": f"eq.{user_id}"}), "Profile")
+        return profile
 
     def resolve_session(self, token: str) -> dict[str, Any] | None:
         if not token:

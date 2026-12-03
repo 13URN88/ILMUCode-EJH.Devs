@@ -12,6 +12,7 @@ const empty=message=>'<p class="empty">'+esc(message)+'</p>';
 const emptyState={events:[],registrations:{},saved:[],roadmap:null,profile:{name:'',university:'',interests:'',skills:'',portfolio:'',visible:false},notes:[],invites:[]};
 let state=structuredClone(emptyState);
 let role='';
+let loginMode='login';
 let postLogin='discover';
 let pendingEvent='';
 let filters={search:'',category:'',university:'',when:''};
@@ -40,6 +41,7 @@ function pageTitle(title,summary,action=''){
   return '<div class="intro"><div><h1>'+title+'</h1><p>'+esc(summary)+'</p></div>'+action+'</div>';
 }
 const links={
+ login:['Sign in','user'],
  discover:['Discover','explore'],event:['Event details','ticket'],calendar:['Calendar','calendar'],
  registrations:['My events','ticket'],teams:['Find a teammate','teams'],navigator:['E-Navigator','spark'],
  profile:['My portfolio','user'],organiser:['Organiser portal','folder'],admin:['Admin review','shield']
@@ -51,32 +53,61 @@ function navGroup(label,pages,page){
   }).join('')+'</nav>';
 }
 function renderChrome(page){
-  document.getElementById('navigation').innerHTML=navGroup('Explore',['discover','calendar','registrations'],page)
-  +navGroup('Student tools',['teams','navigator','profile'],page)+navGroup('Workspaces',['organiser','admin'],page);
-  document.getElementById('crumb').textContent=links[page]?.[0]||'Demo sign in';
-  document.getElementById('account').innerHTML=role
-    ?button(icon('bell'),'notifications','','compact','aria-label="Notifications"')+'<span class="tag">'+esc(state.profile.name||'Signed in')+'</span>'+button('Sign out','signout','','compact')
-    :button('Sign in','login',page==='event'?'event':'discover','primary compact');
+  const signedOut=!role;
+  document.getElementById('navigation').innerHTML=signedOut
+    ?navGroup('Account',['login'],page)
+    :navGroup('Explore',['discover','calendar','registrations'],page)
+    +navGroup('Student tools',['teams','navigator','profile'],page)+navGroup('Workspaces',['organiser','admin'],page);
+  document.getElementById('crumb').textContent=links[page]?.[0]||'Sign in';
+  document.getElementById('account').innerHTML=signedOut
+    ?'<span class="tag">Not signed in</span>'
+    :button(icon('bell'),'notifications','','compact','aria-label="Notifications"')+'<span class="tag">'+esc(state.profile.name||'Signed in')+'</span>'+button('Sign out','signout','','compact');
 }
 async function render(){
   mapCleanup();mapCleanup=()=>{};
   if(route()==='dashboard')history.replaceState(null,'',location.pathname+location.search+(pendingEvent?'#event':'#discover'));
   const page=route();
-  if(page==='event' && pendingEvent){renderChrome('event');if(role==='student')eventPage(pendingEvent);else main.innerHTML=loginPanel('student','event');return;}
+  // Authentication gate: the whole site is only reachable after sign-in.
+  if(!role){
+    if(page!=='login'){
+      postLogin=['discover','calendar','registrations','teams','navigator','profile','organiser','admin','event'].includes(page)?page:'discover';
+      history.replaceState(null,'',location.pathname+'#login');
+    }
+    renderChrome('login');
+    loginPage();
+    return;
+  }
+  if(page==='event' && pendingEvent){renderChrome('event');if(role==='student')eventPage(pendingEvent);else main.innerHTML=loginPanel('login','event');return;}
   renderChrome(page);
   const studentPages=['registrations','teams','navigator','profile','organiser'];
   if(studentPages.includes(page)&&role!=='student'){
-    main.innerHTML=pageTitle(links[page][0],'Open this workspace with the demo student account.')+loginPanel('student',page);return;
+    main.innerHTML=pageTitle(links[page][0],'Sign in with your student account to open this workspace.')+loginPanel('login',page);return;
   }
   if(page==='admin'&&role!=='admin'){
-    main.innerHTML=pageTitle('Administrator review','Use the separate demo administrator account to review student proposals.')+loginPanel('admin','admin');return;
+    main.innerHTML=pageTitle('Administrator review','Sign in with an administrator account to review event proposals.')+loginPanel('login','admin');return;
   }
-  const renderers={discover:discover,calendar:calendarPage,registrations:registrations,teams:teamDirectory,navigator:navigatorPage,profile:profilePage,organiser:organiserPage,admin:adminPage,login:()=>loginPanel('student','discover')};
+  const renderers={discover:discover,calendar:calendarPage,registrations:registrations,teams:teamDirectory,navigator:navigatorPage,profile:profilePage,organiser:organiserPage,admin:adminPage,login:loginPage};
   await (renderers[page]||discover)();
 }
 function loginPanel(wanted,page){
-  const label=wanted==='admin'?'administrator':'student';
-  return '<section class="panel stack"><h2>Demo '+label+' access</h2><p class="muted">Uses the shared demo account stored in the database. Sessions are kept in an HTTP-only cookie.</p><div>'+button('Continue as demo '+label,'enter',wanted,'primary','data-page="'+esc(page)+'"')+'</div></section>';
+  const mode=wanted==='signup'||loginMode==='signup'?'signup':'login';
+  return '<section class="panel stack login-panel"><h2>'+(mode==='signup'?'Create an account':'Sign in')+'</h2>'
+  +'<form class="stack" data-form="'+mode+'" data-page="'+esc(page)+'">'
+  +(mode==='signup'?field('Display name',input('display_name','','required maxlength="80" autocomplete="name"'),true):'')
+  +field('Email',input('email','','type="email" required autocomplete="email"'),true)
+  +field('Password','<input name="password" type="password" required minlength="6" autocomplete="'+(mode==='signup'?'new-password':'current-password')+'">',true)
+  +'<p role="alert" data-error class="note"></p><div><button class="btn primary">'+(mode==='signup'?'Create account':'Sign in')+'</button></div></form>'
+  +'<p class="note">'+(mode==='signup'?'Already have an account? ':'New to Eventlane? ')+button(mode==='signup'?'Sign in':'Create an account','login-mode',mode==='signup'?'login':'signup','','linkish')+'</p>'
+  +'</section>';
+}
+
+function loginPage(){
+  main.innerHTML=pageTitle('Welcome to Eventlane','Sign in to explore university events across Malaysia, or create an account to get started.')
+  +'<div class="login-layout">'+loginPanel(loginMode,'discover')+'</div>'
+  +'<div class="section-title"><h2>Why Eventlane?</h2></div>'
+  +'<div class="cards"><article class="card"><div class="poster" style="--poster:#5939a4"><strong>Discover</strong></div><div class="card-body"><h3>Events from every campus</h3><small>Filter upcoming events by category, state and date across all Malaysian universities.</small></div></article>'
+  +'<article class="card"><div class="poster" style="--poster:#3b583e"><strong>Teams</strong></div><div class="card-body"><h3>Find teammates</h3><small>Join or host a team for hackathons, sports and creative events.</small></div></article>'
+  +'<article class="card"><div class="poster" style="--poster:#3c4f80"><strong>Navigate</strong></div><div class="card-body"><h3>Plan your journey</h3><small>Track registrations, bookmarks and personal goals in one place.</small></div></article></div>';
 }
 function matches(event,settings){
   const query=(settings.search||'').trim().toLowerCase();
@@ -112,6 +143,77 @@ function discover(){
     mapCleanup=mountCampusMap(main.querySelector('.map-stage'),campusCode,counts,code=>{campusCode=code;render();main.querySelector('#campus-choice')?.focus();});
   }
 }
+// --- Event detail and team pop-outs ---------------------------------------
+const eventPopout=document.getElementById('event-popout');
+const teamPopout=document.getElementById('team-popout');
+let popoutEventId='';
+
+function closeTeamPopout(){
+  if(teamPopout.open)teamPopout.close();
+  teamPopout.wasOpen=false;
+  // Move the event detail pop-out back to its right-edge position.
+  eventPopout.classList.remove('popout-shift');
+  if(eventPopout.open)eventPopout.focus();
+}
+
+function closePopouts(){
+  if(eventPopout.open)eventPopout.close();
+  if(teamPopout.open)teamPopout.close();
+  popoutEventId='';
+  if(dialog.open)dialog.close();
+}
+
+function showEventPopout(id){
+  const event=eventById(id);
+  if(event?.status!=='Published')return;
+  popoutEventId=id;
+  const registration=state.registrations[id];
+  const open=event.date>=today&&event.deadline>=today;
+  const label=registration&&registration!=='Attended'?'Cancel '+(registration==='Waitlisted'?'waitlist place':'registration'):available(event)?'Register for event':'Join waitlist';
+  const cap=campus(event.university)||[event.university,event.university,''];
+  eventPopout.classList.remove('popout-shift');
+  eventPopout.innerHTML='<div class="popout-head"><h2 id="event-popout-title">'+esc(event.title)+'</h2>'+button('Close','close-popouts','','compact')+'</div>'
+  +'<div class="stack"><div class="inline">'+status(event.category)+(registration?status(registration):'')+'</div><p>'+esc(event.description)+'</p><div class="two"><div><small>University</small><p>'+esc(cap[1])+'</p></div><div><small>Association</small><p>'+esc(event.association)+'</p></div><div><small>When</small><p>'+dateText(event.date)+' · '+esc(event.time)+' MYT</p></div><div><small>Venue</small><p>'+esc(event.venue)+'</p></div><div><small>Registration deadline</small><p>'+dateText(event.deadline)+'</p></div><div><small>Seats available</small><p>'+available(event)+' / '+event.capacity+'</p></div><div><small>Eligibility</small><p>'+esc(event.eligibility)+'</p></div><div><small>Fee</small><p>'+(event.fee?'RM '+Number(event.fee).toFixed(2):'Free')+'</p></div></div><p class="note">Contact · '+esc(event.contact)+'</p>'
+  +'<div class="popout-actions">'+(open?button(label,'registration',id,'primary'):'<span class="tag">Registration closed</span>')+button('Team','open-team-popout',id)+button(state.saved.includes(id)?'Remove bookmark':'Bookmark','bookmark',id)+'</div></div>';
+  if(!eventPopout.open)eventPopout.showModal();
+  eventPopout.focus();
+}
+
+function showTeamPopout(){
+  if(!popoutEventId)return;
+  const event=eventById(popoutEventId);
+  if(!event){teamPopout.close();return;}
+  // Shift the detail pop-out toward the centre-right and open teams on the left.
+  eventPopout.classList.add('popout-shift');
+  const teams=teamRecords().filter(t=>t.event===popoutEventId);
+  teamPopout.innerHTML='<div class="popout-head"><h2 id="team-popout-title">Teams · '+esc(event.title)+'</h2>'+button('Close','close-team-popout','','compact')+'</div>'
+  +'<p class="note">'+dateText(event.date)+' · '+esc(event.venue)+'</p>'
+  +'<div class="tm-grid" style="grid-template-columns:1fr">'+(teams.length?teams.map(teamCard).join(''):empty('No teams yet.'))+'</div>'
+  +'<div class="popout-actions">'+teamButton('+ Host a team','popout-host',event.id)+'</div>';
+  if(!teamPopout.open)teamPopout.showModal();
+  teamPopout.focus();
+}
+
+function renderTeamPopoutHost(eventId){
+  const e=eventById(popoutEventId||eventId);
+  if(!e){showTeamPopout();return;}
+  teamPopout.innerHTML='<div class="popout-head"><h2 id="team-popout-title">Host a team</h2>'+button('Close','close-team-popout','','compact')+teamButton('‹ Teams','back')+'</div>'
+  +'<form id="team-create" class="stack"><label>Event<select name="event">'+opts(live().sort(byDate).map(x=>[x.id,x.title]),e.id)+'</select></label><label>Team name<input name="name" maxlength="60" placeholder="e.g. Team ByteBandits" required></label><label>Team size needed</label><div class="tm-step">'+teamButton('−','minus')+'<input aria-label="Team size" name="capacity" type="number" min="2" max="20" value="3" required>'+teamButton('+','plus')+'</div><fieldset><legend>Roles / skills you need</legend>'+['UI/UX','Backend','Frontend','Video','Sports','Research'].map(s=>'<label class="tm-chip"><input type="checkbox" name="skill" value="'+s+'">'+s+'</label>').join('')+'</fieldset><label>Short description<textarea required name="about" maxlength="500" placeholder="What are you building? What kind of teammates do you need?"></textarea></label><fieldset><legend>Who can join</legend><label class="tm-chip"><input type="radio" name="policy" value="open" checked>Anyone</label><label class="tm-chip"><input type="radio" name="policy" value="request">Request to join</label></fieldset><button class="tm-btn">Create team</button></form>';
+}
+
+function renderTeamPopoutDetail(id){
+  const t=teamRecords().find(team=>team.id===id);
+  const e=eventById(popoutEventId);
+  if(!t||!e){showTeamPopout();return;}
+  teamPopout.innerHTML='<div class="popout-head"><h2 id="team-popout-title">'+esc(t.name)+'</h2>'+button('Close','close-team-popout','','compact')+'</div>'
+  +'<p class="note">'+esc(e.title)+' · Hosted by '+esc(hostName(t))+'</p>'
+  +'<article class="tm-card">'+capacityBar(t)+'<small>'+(t.capacity-size(t))+' spots left</small></article>'
+  +'<h3>Members</h3>'+members(t).map((n,i)=>'<div class="tm-person"><b>'+esc(initials(n))+'</b>'+esc(n)+(i===0?' · Host':'')+'</div>').join('')
+  +'<h3>Looking for</h3>'+t.skills.split(/,|·/).map(s=>'<span class="tm-pill">'+esc(s.trim())+'</span>').join('')
+  +'<h3>About</h3><p>'+esc(t.about||'Contact the host for team details.')+'</p>'
+  +'<div class="popout-actions">'+teamButton('‹ Teams','back')+(t.host?status('You host this team'):teamButton(t.member?'Leave team':t.requested?'Cancel request':size(t)>=t.capacity?'Full':t.policy==='request'?'Request to join':'Join this team','join',id))+'</div>';
+}
+
 function showEvent(id){
   const event=eventById(id);
   if(event?.status!=='Published')return;
@@ -229,9 +331,7 @@ function proposalView(id){
 }
 async function loadEventHistory(id){
   try{
-    const response=await fetch('/api/events/'+encodeURIComponent(id));
-    if(!response.ok)return [];
-    const data=await response.json();
+    const data=await get('events/'+encodeURIComponent(id));
     const target=eventById(id);
     if(target)Object.assign(target,{paper:data.event.paper,downloadHref:data.event.downloadHref,reviewNote:data.event.reviewNote});
     return data.history;
@@ -257,44 +357,87 @@ function review(id){
 function requireStudent(id){
   if(role==='student')return true;
   pendingEvent=id;postLogin='event';
-  showDialog('Sign in to continue',loginPanel('student','event'));
+  showDialog('Sign in to continue',loginPanel('login','event'));
   return false;
 }
 function changeRegistration(id){
   const event=eventById(id);
   if(!event||!requireStudent(id))return;
+  const inPopout=popoutEventId===id&&eventPopout.open;
   applyDecision('registration',{event_id:id,cancel:Boolean(state.registrations[id])},result=>{
     const message=result.status||'Registration cancelled';
-    toast(message+'.');render();
-    if(route()!=='event'&&result.status!==undefined)showEvent(id);
+    toast(message+'.');
+    if(inPopout)showEventPopout(id);
+    else if(route()!=='event'&&result.status!==undefined)showEvent(id);
+    render();
   });
 }
 const actions={
   close:()=>dialog.close(),
+  'close-popouts':()=>closePopouts(),
+  'close-team-popout':()=>closeTeamPopout(),
+  'open-team-popout':()=>showTeamPopout(),
+  'popout-host':id=>renderTeamPopoutHost(id),
   go:id=>go(id),
-  login:id=>{postLogin=id;showDialog('Student sign in',loginPanel('student',id));},
-  enter:async(id,button)=>{
-    if(!['student','admin'].includes(id))return;
+  login:id=>{postLogin=id;showDialog('Sign in',loginPanel('login',id));},
+  'login-mode':mode=>{
+    const wasDialog=dialog.open;
+    const currentForm=(wasDialog?dialog:main).querySelector('[data-form]');
+    const page=currentForm?.dataset.page||postLogin;
+    loginMode=mode;
+    if(wasDialog)showDialog(mode==='signup'?'Create an account':'Sign in',loginPanel(mode,page));
+    else loginPage();
+  },
+  enter:async(profile,form)=>{
     try{
-      await api('session',{role:id});
-      role=id;
+      const command={
+        email:form.querySelector('[name=email]').value,
+        password:form.querySelector('[name=password]').value,
+      };
+      if(form.dataset.form==='signup')command.display_name=form.querySelector('[name=display_name]')?.value||'';
+      const path=form.dataset.form==='signup'?'signup':'session';
+      const result=await api(path,command);
+      await Promise.all([loadBootstrap(),loadTeammates()]);
       const fetched=await fetchState();
-      if(fetched)state=toAppState(fetched);
+      if(!fetched)throw new Error('Your session could not be started. Please sign in again.');
+      state=toAppState(fetched);
+      role=fetched.profile?.role||result.role||'student';
       if(dialog.open)dialog.close();
-      go(id==='admin'?'admin':button.dataset.page||postLogin);
-      toast(id==='student'?'Signed in as demo student.':'Signed in as demo administrator.');
-    }catch(error){toast(error.message||'Sign in failed.');}
+      // Restore the event/team pop-outs if sign-in was prompted from there.
+      if(eventPopout.open&&popoutEventId){
+        showEventPopout(popoutEventId);
+        if(teamPopout.wasOpen)showTeamPopout();
+      }else{
+        go(role==='admin'?'admin':form.dataset.page||postLogin||'discover');
+      }
+      toast('Signed in as '+(state.profile.name||'student')+'.');
+    }catch(error){
+      const note=form.querySelector('[data-error]');
+      if(note)note.textContent=error.message||'Sign in failed.';
+      else toast(error.message||'Sign in failed.');
+    }
   },
   signout:async()=>{
     try{await api('session/end',{});}catch{}
     role='';pendingEvent='';state=structuredClone(emptyState);
-    go('discover');toast('Signed out.');
+    closePopouts();
+    history.replaceState(null,'',location.pathname+'#login');
+    render();toast('Signed out.');
   },
-  details:id=>window.open('?event='+encodeURIComponent(id)+'#event','_blank'),
-  registration:changeRegistration,
+  details:id=>{pendingEvent=id;go('event');},
+  'event-page':id=>showEventPopout(id),
+  registration:id=>{
+    if(!requireStudent(id))return;
+    if(popoutEventId===id&&eventPopout.open){changeRegistration(id);return;}
+    changeRegistration(id);
+  },
   bookmark:id=>{
     if(!requireStudent(id)||eventById(id)?.status!=='Published')return;
-    applyDecision('bookmarks',{event_id:id},()=>{render();if(route()!=='event')showEvent(id);});
+    applyDecision('bookmarks',{event_id:id},()=>{
+      if(popoutEventId===id&&eventPopout.open)showEventPopout(id);
+      else if(route()!=='event')showEvent(id);
+      render();
+    });
   },
   'clear-date':()=>{filters.when='';render();},
   'map-mode':()=>{listMode=!listMode;render();},
@@ -372,6 +515,20 @@ document.addEventListener('submit',async event=>{
   const data=Object.fromEntries(new FormData(form));
   const error=message=>{form.querySelector('[data-error]').textContent=message;};
   switch(form.dataset.form){
+    case 'login':
+    case 'signup':{
+      const emailInput=form.querySelector('[name=email]');
+      if(!emailInput.value.trim()||!emailInput.checkValidity())return error('Enter a valid email address.');
+      if(!data.password||String(data.password).length<6)return error('Enter a password of at least 6 characters.');
+      const submit=form.querySelector('[type=submit],button:not([type])');
+      if(submit)submit.disabled=true;
+      try{
+        await actions.enter(null,form);
+      }finally{
+        if(submit)submit.disabled=false;
+      }
+      break;
+    }
     case 'team-search': if(role==='student')teamsPage(data.query);break;
     case 'profile':
       if(role!=='student')return;
@@ -439,26 +596,38 @@ document.querySelector('.skip').addEventListener('click',event=>{
   main.focus();
 });
 window.addEventListener('hashchange',()=>{render();main.focus({preventScroll:true});window.scrollTo(0,0);});
-const invitation=new URLSearchParams(location.search).get('event');
-if(invitation&&eventById(invitation)?.status==='Published'){
-  pendingEvent=invitation;
-  if(!location.hash)location.hash='event';
-}
-if(route()==='login'&&role==='student')location.hash='discover';
-
 // Boot: load reference data from the database, restore any session, then render.
+// The ?event= link target is resolved after the events load, because the
+// database fetch is asynchronous and events are not available at script start.
 (async()=>{
+  let fetched;
   try{
-    await loadBootstrap();
-    await loadTeammates();
-  }catch{
+    fetched=await fetchState();
+    if(fetched){
+      role=fetched.profile?.role||'student';
+      state=toAppState(fetched);
+      await Promise.all([loadBootstrap(),loadTeammates()]);
+    }
+  }catch(error){
+    if(!role&&error.status===401){render();return;}
     main.innerHTML='<section class="panel stack"><h2>Could not load data</h2><p class="muted">The Python server or the Supabase database is unreachable. Check that run.py is running and supabase_setup.sql has been applied.</p></section>';
     return;
   }
-  const fetched=await fetchState();
-  if(fetched){
-    role=state.profile?.role||'student';
-    state=toAppState(fetched);
+  const invitation=new URLSearchParams(location.search).get('event');
+  if(role&&invitation&&eventById(invitation)?.status==='Published'){
+    pendingEvent=invitation;
+    if(!location.hash)location.hash='event';
   }
+  if(!role&&route()!=='login')history.replaceState(null,'',location.pathname+'#login');
+  if(route()==='login'&&role)location.hash='discover';
   render();
 })();
+window.addEventListener('eventlane:unauthorized',()=>{
+  if(!role)return;
+  role='';
+  state=structuredClone(emptyState);
+  pendingEvent='';
+  closePopouts();
+  history.replaceState(null,'',location.pathname+'#login');
+  render();
+});
