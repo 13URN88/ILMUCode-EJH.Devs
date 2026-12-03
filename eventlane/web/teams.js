@@ -99,8 +99,7 @@ function teamScreen(view,id){
 document.addEventListener('click',ev=>{
  const b=ev.target.closest('[data-tv]');
  if(!b)return;
- // Join/host clicks inside the team pop-out prompt sign-in instead of
-
+ // Prompt for student sign-in before handling team pop-out actions.
  const inTeamPopout=typeof teamPopout!=='undefined'&&teamPopout.open&&teamPopout.contains(b);
  if(role!=='student'){
    if(inTeamPopout&&['join','host','detail'].includes(b.dataset.tv)){

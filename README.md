@@ -1,11 +1,10 @@
-# Eventlane — university events across Malaysia
+# Deploy Eventlane on Vercel
 
-Use Python 3.11 or newer. From the directory containing run.py:
+Extract this archive into the root of your Git repository. Import the repository in Vercel. Select the directory containing pyproject.toml and vercel.json as the Root Directory. Use the FastAPI preset and default build settings.
 
-    python -m pip install -r requirements.txt
-    python run.py
+The supplied Supabase project URL and publishable key are configured. To switch projects, override SUPABASE_URL and SUPABASE_KEY together in Vercel. The backend expects the existing Eventlane schema and permissions. The original upload did not contain the referenced supabase_setup.sql migration.
 
-Open http://127.0.0.1:8000. Discover is the start page.
+Deploy. Open / to view the application and /api/health to test read access to the campuses table. A successful response contains ok and campuses. Redeploy after changing environment variables.
 
 ## Database
 

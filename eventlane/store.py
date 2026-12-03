@@ -53,9 +53,10 @@ class SupabaseStore:
     def _headers(self, prefer: str | None = None) -> dict[str, str]:
         headers = {
             "apikey": self.key,
-            "Authorization": f"Bearer {self.key}",
             "Content-Type": "application/json",
         }
+        if self.key.startswith("eyJ"):
+            headers["Authorization"] = f"Bearer {self.key}"
         if prefer:
             headers["Prefer"] = prefer
         return headers
