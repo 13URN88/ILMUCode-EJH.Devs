@@ -112,6 +112,77 @@ function discover(){
     mapCleanup=mountCampusMap(main.querySelector('.map-stage'),campusCode,counts,code=>{campusCode=code;render();main.querySelector('#campus-choice')?.focus();});
   }
 }
+// --- Event detail and team pop-outs ---------------------------------------
+const eventPopout=document.getElementById('event-popout');
+const teamPopout=document.getElementById('team-popout');
+let popoutEventId='';
+
+function closeTeamPopout(){
+  if(teamPopout.open)teamPopout.close();
+  teamPopout.wasOpen=false;
+  // Move the event detail pop-out back to its right-edge position.
+  eventPopout.classList.remove('popout-shift');
+  if(eventPopout.open)eventPopout.focus();
+}
+
+function closePopouts(){
+  if(eventPopout.open)eventPopout.close();
+  if(teamPopout.open)teamPopout.close();
+  popoutEventId='';
+  if(dialog.open)dialog.close();
+}
+
+function showEventPopout(id){
+  const event=eventById(id);
+  if(event?.status!=='Published')return;
+  popoutEventId=id;
+  const registration=state.registrations[id];
+  const open=event.date>=today&&event.deadline>=today;
+  const label=registration&&registration!=='Attended'?'Cancel '+(registration==='Waitlisted'?'waitlist place':'registration'):available(event)?'Register for event':'Join waitlist';
+  const cap=campus(event.university)||[event.university,event.university,''];
+  eventPopout.classList.remove('popout-shift');
+  eventPopout.innerHTML='<div class="popout-head"><h2 id="event-popout-title">'+esc(event.title)+'</h2>'+button('Close','close-popouts','','compact')+'</div>'
+  +'<div class="stack"><div class="inline">'+status(event.category)+(registration?status(registration):'')+'</div><p>'+esc(event.description)+'</p><div class="two"><div><small>University</small><p>'+esc(cap[1])+'</p></div><div><small>Association</small><p>'+esc(event.association)+'</p></div><div><small>When</small><p>'+dateText(event.date)+' · '+esc(event.time)+' MYT</p></div><div><small>Venue</small><p>'+esc(event.venue)+'</p></div><div><small>Registration deadline</small><p>'+dateText(event.deadline)+'</p></div><div><small>Seats available</small><p>'+available(event)+' / '+event.capacity+'</p></div><div><small>Eligibility</small><p>'+esc(event.eligibility)+'</p></div><div><small>Fee</small><p>'+(event.fee?'RM '+Number(event.fee).toFixed(2):'Free')+'</p></div></div><p class="note">Contact · '+esc(event.contact)+'</p>'
+  +'<div class="popout-actions">'+(open?button(label,'registration',id,'primary'):'<span class="tag">Registration closed</span>')+button('Team','open-team-popout',id)+button(state.saved.includes(id)?'Remove bookmark':'Bookmark','bookmark',id)+'</div></div>';
+  if(!eventPopout.open)eventPopout.showModal();
+  eventPopout.focus();
+}
+
+function showTeamPopout(){
+  if(!popoutEventId)return;
+  const event=eventById(popoutEventId);
+  if(!event){teamPopout.close();return;}
+  // Shift the detail pop-out toward the centre-right and open teams on the left.
+  eventPopout.classList.add('popout-shift');
+  const teams=teamRecords().filter(t=>t.event===popoutEventId);
+  teamPopout.innerHTML='<div class="popout-head"><h2 id="team-popout-title">Teams · '+esc(event.title)+'</h2>'+button('Close','close-team-popout','','compact')+'</div>'
+  +'<p class="note">'+dateText(event.date)+' · '+esc(event.venue)+'</p>'
+  +'<div class="tm-grid" style="grid-template-columns:1fr">'+(teams.length?teams.map(teamCard).join(''):empty('No teams yet.'))+'</div>'
+  +'<div class="popout-actions">'+teamButton('+ Host a team','popout-host',event.id)+'</div>';
+  if(!teamPopout.open)teamPopout.showModal();
+  teamPopout.focus();
+}
+
+function renderTeamPopoutHost(eventId){
+  const e=eventById(popoutEventId||eventId);
+  if(!e){showTeamPopout();return;}
+  teamPopout.innerHTML='<div class="popout-head"><h2 id="team-popout-title">Host a team</h2>'+button('Close','close-team-popout','','compact')+teamButton('‹ Teams','back')+'</div>'
+  +'<form id="team-create" class="stack"><label>Event<select name="event">'+opts(live().sort(byDate).map(x=>[x.id,x.title]),e.id)+'</select></label><label>Team name<input name="name" maxlength="60" placeholder="e.g. Team ByteBandits" required></label><label>Team size needed</label><div class="tm-step">'+teamButton('−','minus')+'<input aria-label="Team size" name="capacity" type="number" min="2" max="20" value="3" required>'+teamButton('+','plus')+'</div><fieldset><legend>Roles / skills you need</legend>'+['UI/UX','Backend','Frontend','Video','Sports','Research'].map(s=>'<label class="tm-chip"><input type="checkbox" name="skill" value="'+s+'">'+s+'</label>').join('')+'</fieldset><label>Short description<textarea required name="about" maxlength="500" placeholder="What are you building? What kind of teammates do you need?"></textarea></label><fieldset><legend>Who can join</legend><label class="tm-chip"><input type="radio" name="policy" value="open" checked>Anyone</label><label class="tm-chip"><input type="radio" name="policy" value="request">Request to join</label></fieldset><button class="tm-btn">Create team</button></form>';
+}
+
+function renderTeamPopoutDetail(id){
+  const t=teamRecords().find(team=>team.id===id);
+  const e=eventById(popoutEventId);
+  if(!t||!e){showTeamPopout();return;}
+  teamPopout.innerHTML='<div class="popout-head"><h2 id="team-popout-title">'+esc(t.name)+'</h2>'+button('Close','close-team-popout','','compact')+'</div>'
+  +'<p class="note">'+esc(e.title)+' · Hosted by '+esc(hostName(t))+'</p>'
+  +'<article class="tm-card">'+capacityBar(t)+'<small>'+(t.capacity-size(t))+' spots left</small></article>'
+  +'<h3>Members</h3>'+members(t).map((n,i)=>'<div class="tm-person"><b>'+esc(initials(n))+'</b>'+esc(n)+(i===0?' · Host':'')+'</div>').join('')
+  +'<h3>Looking for</h3>'+t.skills.split(/,|·/).map(s=>'<span class="tm-pill">'+esc(s.trim())+'</span>').join('')
+  +'<h3>About</h3><p>'+esc(t.about||'Contact the host for team details.')+'</p>'
+  +'<div class="popout-actions">'+teamButton('‹ Teams','back')+(t.host?status('You host this team'):teamButton(t.member?'Leave team':t.requested?'Cancel request':size(t)>=t.capacity?'Full':t.policy==='request'?'Request to join':'Join this team','join',id))+'</div>';
+}
+
 function showEvent(id){
   const event=eventById(id);
   if(event?.status!=='Published')return;
@@ -263,14 +334,21 @@ function requireStudent(id){
 function changeRegistration(id){
   const event=eventById(id);
   if(!event||!requireStudent(id))return;
+  const inPopout=popoutEventId===id&&eventPopout.open;
   applyDecision('registration',{event_id:id,cancel:Boolean(state.registrations[id])},result=>{
     const message=result.status||'Registration cancelled';
-    toast(message+'.');render();
-    if(route()!=='event'&&result.status!==undefined)showEvent(id);
+    toast(message+'.');
+    if(inPopout)showEventPopout(id);
+    else if(route()!=='event'&&result.status!==undefined)showEvent(id);
+    render();
   });
 }
 const actions={
   close:()=>dialog.close(),
+  'close-popouts':()=>closePopouts(),
+  'close-team-popout':()=>closeTeamPopout(),
+  'open-team-popout':()=>showTeamPopout(),
+  'popout-host':id=>renderTeamPopoutHost(id),
   go:id=>go(id),
   login:id=>{postLogin=id;showDialog('Student sign in',loginPanel('student',id));},
   enter:async(id,button)=>{
@@ -281,7 +359,13 @@ const actions={
       const fetched=await fetchState();
       if(fetched)state=toAppState(fetched);
       if(dialog.open)dialog.close();
-      go(id==='admin'?'admin':button.dataset.page||postLogin);
+      // Restore the event/team pop-outs if sign-in was prompted from there.
+      if(id==='student'&&eventPopout.open&&popoutEventId){
+        showEventPopout(popoutEventId);
+        if(teamPopout.wasOpen)showTeamPopout();
+      }else{
+        go(id==='admin'?'admin':button.dataset.page||postLogin);
+      }
       toast(id==='student'?'Signed in as demo student.':'Signed in as demo administrator.');
     }catch(error){toast(error.message||'Sign in failed.');}
   },
@@ -290,11 +374,20 @@ const actions={
     role='';pendingEvent='';state=structuredClone(emptyState);
     go('discover');toast('Signed out.');
   },
-  details:id=>window.open('?event='+encodeURIComponent(id)+'#event','_blank'),
-  registration:changeRegistration,
+  details:id=>{pendingEvent=id;go('event');},
+  'event-page':id=>showEventPopout(id),
+  registration:id=>{
+    if(!requireStudent(id))return;
+    if(popoutEventId===id&&eventPopout.open){changeRegistration(id);return;}
+    changeRegistration(id);
+  },
   bookmark:id=>{
     if(!requireStudent(id)||eventById(id)?.status!=='Published')return;
-    applyDecision('bookmarks',{event_id:id},()=>{render();if(route()!=='event')showEvent(id);});
+    applyDecision('bookmarks',{event_id:id},()=>{
+      if(popoutEventId===id&&eventPopout.open)showEventPopout(id);
+      else if(route()!=='event')showEvent(id);
+      render();
+    });
   },
   'clear-date':()=>{filters.when='';render();},
   'map-mode':()=>{listMode=!listMode;render();},
@@ -439,14 +532,9 @@ document.querySelector('.skip').addEventListener('click',event=>{
   main.focus();
 });
 window.addEventListener('hashchange',()=>{render();main.focus({preventScroll:true});window.scrollTo(0,0);});
-const invitation=new URLSearchParams(location.search).get('event');
-if(invitation&&eventById(invitation)?.status==='Published'){
-  pendingEvent=invitation;
-  if(!location.hash)location.hash='event';
-}
-if(route()==='login'&&role==='student')location.hash='discover';
-
 // Boot: load reference data from the database, restore any session, then render.
+// The ?event= link target is resolved after the events load, because the
+// database fetch is asynchronous and events are not available at script start.
 (async()=>{
   try{
     await loadBootstrap();
@@ -460,5 +548,11 @@ if(route()==='login'&&role==='student')location.hash='discover';
     role=state.profile?.role||'student';
     state=toAppState(fetched);
   }
+  const invitation=new URLSearchParams(location.search).get('event');
+  if(invitation&&eventById(invitation)?.status==='Published'){
+    pendingEvent=invitation;
+    if(!location.hash)location.hash='event';
+  }
+  if(route()==='login'&&role==='student')location.hash='discover';
   render();
 })();
