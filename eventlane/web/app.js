@@ -10,30 +10,42 @@ const opts=(items,selected)=>items.map(item=>{
 }).join('');
 const button=(label,action,id='',style='',attributes='')=>'<button type="button" class="btn '+style+'" data-action="'+esc(action)+'" data-id="'+esc(id)+'" '+attributes+'>'+label+'</button>';
 const empty=message=>'<p class="empty">'+esc(message)+'</p>';
-let state, role='';
-async function request(path, body){
-  const options=body===undefined?{}:{method:'POST',headers:{'X-Eventlane-Request':'1'},body};
-  if(body!==undefined && !(body instanceof FormData)){
-    options.headers['Content-Type']='application/json';
-    options.body=JSON.stringify(body);
-  }
-  const response=await fetch('/api/'+path,options);
-  if(!response.ok){
-    const result=await response.json().catch(()=>({}));
-    throw Error(result.detail||'The request could not be completed.');
-  }
-  return response.json();
+const defaultState={events:initialEvents,registrations:{'event-8':'Attended'},saved:[],notes:[],roadmap:null,profile:{name:'Aina Rahman',university:'UKM',interests:'Technology, research',skills:'',portfolio:'',visible:false},invites:[]};
+function readState(){
+  try{return {...defaultState,...JSON.parse(localStorage.getItem('eventlane-prototype-v1'))};}
+  catch{return structuredClone(defaultState);}
 }
-async function refresh(){
-  state=await request('state');
-  role=state.role;
+let state=readState();
+const examples=[
+  ['sample-sabah','Sabah Student Research Showcase','UMS','Sabah Research Society','Farah Lim','A poster session where undergraduate teams present coastal research and receive peer feedback.'],
+  ['sample-penang','Penang Graduate Skills Clinic','USM','Graduate Careers Club','Adam Tan','Small-group CV workshops and mock interviews facilitated by senior student mentors.']
+];
+for(const [id,title,university,association,organiser,description] of examples){
+  if(state.events.some(event=>event.id===id))continue;
+  const template=initialEvents[university==='UMS'?3:1];
+  state.events.push({...template,id,title,university,association,organiser,description,
+    owner:id+'-organiser',status:'Submitted',occupied:0,paper:'Sample proposal brief.txt',
+    sampleBrief:[title,association,description,'Proposed venue: '+template.venue,'Expected capacity: '+template.capacity].join('\n\n'),
+    history:[{action:'Submitted',at:'Demo submission',by:organiser}]});
 }
-async function mutate(path,body){
-  await request(path,body);
-  await refresh();
-  render();
+function attachmentStore(mode,key,file){
+  return new Promise((resolve,reject)=>{
+    const open=indexedDB.open('eventlane-proposal-files',1);
+    open.onupgradeneeded=()=>open.result.createObjectStore('papers');
+    open.onerror=()=>reject(open.error);
+    open.onsuccess=()=>{
+      const db=open.result;
+      const tx=db.transaction('papers',mode);
+      const papers=tx.objectStore('papers');
+      const request=file?papers.put(file,key):papers.get(key);
+      tx.oncomplete=()=>{db.close();resolve(request.result);};
+      tx.onabort=()=>{db.close();reject(tx.error);};
+    };
+  });
 }
-let postLogin='dashboard';
+
+let role=sessionStorage.getItem('eventlane-role')||'';
+let postLogin='discover';
 let pendingEvent='';
 let filters={search:'',category:'',university:'',when:''};
 let calendar={day:today,mode:'Month',category:'',university:'',mine:false};
@@ -49,7 +61,8 @@ const byDate=(a,b)=>a.date.localeCompare(b.date)||a.time.localeCompare(b.time);
 const available=event=>Math.max(0,event.capacity-event.occupied-Number(state.registrations[event.id]==='Registered'));
 const timestamp=()=>new Date().toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur'});
 const status=(value)=>'<span class="tag '+({Published:'status',Registered:'status',Attended:'status',Submitted:'pending','Needs amendments':'pending',Waitlisted:'pending',Rejected:'rejected'}[value]||'')+'">'+esc(value)+'</span>';
-
+function save(){localStorage.setItem('eventlane-prototype-v1',JSON.stringify(state));}
+function notify(message){state.notes.unshift({message,at:timestamp()});save();}
 function toast(message){
   const node=document.getElementById('toast');node.textContent=message;
   clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>{node.textContent='';},4000);
@@ -63,7 +76,7 @@ function pageTitle(title,summary,action=''){
   return '<div class="intro"><div><h1>'+title+'</h1><p>'+esc(summary)+'</p></div>'+action+'</div>';
 }
 const links={
- discover:['Discover','explore'],dashboard:['Dashboard','explore'],calendar:['Calendar','calendar'],
+ discover:['Discover','explore'],event:['Event details','ticket'],calendar:['Calendar','calendar'],
  registrations:['My events','ticket'],teams:['Find a teammate','teams'],navigator:['E-Navigator','spark'],
  profile:['My portfolio','user'],organiser:['Organiser portal','folder'],admin:['Admin review','shield']
 };
@@ -74,25 +87,27 @@ function navGroup(label,pages,page){
   }).join('')+'</nav>';
 }
 function renderChrome(page){
-  document.getElementById('navigation').innerHTML=navGroup('Explore',[...(role==='student'?['dashboard']:[]),'discover','calendar','registrations'],page)
+  document.getElementById('navigation').innerHTML=navGroup('Explore',['discover','calendar','registrations'],page)
   +navGroup('Student tools',['teams','navigator','profile'],page)+navGroup('Workspaces',['organiser','admin'],page);
   document.getElementById('crumb').textContent=links[page]?.[0]||'Demo sign in';
   document.getElementById('account').innerHTML=role
     ?button(icon('bell'),'notifications','','compact','aria-label="Notifications"')+'<span class="tag">'+(role==='student'?'Demo student':'Demo administrator')+'</span>'+button('Sign out','signout','','compact')
-    :button('Sign in','login','dashboard','primary compact');
+    :button('Sign in','login',page==='event'?'event':'discover','primary compact');
 }
 function render(){
   mapCleanup();mapCleanup=()=>{};
+  if(route()==='dashboard')history.replaceState(null,'',location.pathname+location.search+(pendingEvent?'#event':'#discover'));
   const page=route();
+  if(page==='event' && pendingEvent){renderChrome('event');if(role==='student')eventPage(pendingEvent);else main.innerHTML=loginPanel('student','event');return;}
   renderChrome(page);
-  const studentPages=['dashboard','registrations','teams','navigator','profile','organiser'];
+  const studentPages=['registrations','teams','navigator','profile','organiser'];
   if(studentPages.includes(page)&&role!=='student'){
     main.innerHTML=pageTitle(links[page][0],'Open this workspace with the simulated student account.')+loginPanel('student',page);return;
   }
   if(page==='admin'&&role!=='admin'){
     main.innerHTML=pageTitle('Administrator review','Use the separate simulated administrator account to review student proposals.')+loginPanel('admin','admin');return;
   }
-  const renderers={discover:discover,dashboard:dashboard,calendar:calendarPage,registrations:registrations,teams:teamsPage,navigator:navigatorPage,profile:profilePage,organiser:organiserPage,admin:adminPage,login:()=>loginPanel('student','dashboard')};
+  const renderers={discover:discover,calendar:calendarPage,registrations:registrations,teams:teamDirectory,navigator:navigatorPage,profile:profilePage,organiser:organiserPage,admin:adminPage,login:()=>loginPanel('student','discover')};
   (renderers[page]||discover)();
 }
 function loginPanel(wanted,page){
@@ -109,7 +124,7 @@ function matches(event,settings){
 function eventCard(event){
   const cap=campus(event.university);
   const past=event.date<today;
-  return '<article class="card"><div class="poster" style="--poster:'+colors[event.category]+'"><strong>'+esc(event.title)+'</strong></div><div class="card-body"><div class="row"><span class="tag">'+esc(event.category)+'</span>'+status(past?'Ended':event.date===today?'Today':available(event)?'Open':'Waitlist')+'</div><h3>'+esc(event.title)+'</h3><small>'+esc(cap[0])+' · '+esc(cap[2])+'</small><small>'+dateText(event.date)+' · '+esc(event.time)+' MYT</small><div class="actions">'+button('View event','details',event.id,'compact')+'</div></div></article>';
+  return '<article class="card"><div class="poster" style="--poster:'+colors[event.category]+'"><strong>'+esc(event.title)+'</strong></div><div class="card-body"><div class="row"><span class="tag">'+esc(event.category)+'</span>'+status(past?'Ended':event.date===today?'Today':available(event)?'Open':'Waitlist')+'</div><h3>'+esc(event.title)+'</h3><small>'+esc(cap[0])+' · '+esc(cap[2])+'</small><small>'+dateText(event.date)+' · '+esc(event.time)+' MYT</small><div class="actions">'+eventLink(event)+'</div></div></article>';
 }
 const cards=events=>'<div class="cards">'+(events.length?events.map(eventCard).join(''):empty('No events match this view.'))+'</div>';
 function discover(){
@@ -126,18 +141,11 @@ function discover(){
   +(listMode?'<div class="panel stack">'+campuses.map(([code,name,stateName])=>button(esc(code+' · '+name+' · '+stateName),'campus',code,'compact','aria-pressed="'+String(code===campusCode)+'"')).join('')+'</div>':'<div class="map-stage"><canvas tabindex="0" aria-label="Perspective campus map. Use arrow keys to pan or use Campus list."></canvas><div class="pins"></div><div class="map-controls">'+mapButtons+'</div><span class="map-credit">Made with Natural Earth</span></div>')
   +'<div class="campus-panel"><span class="tag">'+esc(selected[2])+'</span><h3>'+esc(selected[1])+'</h3><label>Campus<select id="campus-choice">'+opts(nations,campusCode)+'</select></label><label>Show events<select id="campus-period">'+opts(['Upcoming','Selected day','Selected week'],campusPeriod)+'</select></label><div class="campus-events">'+(areaEvents.length?areaEvents.slice(0,4).map(event=>button(esc(event.title),'details',event.id,'compact')).join(''):'<small>No matching campus events.</small>')+'</div></div></div></section>'
   +'<div class="section-title"><h2>Upcoming and ongoing</h2><small>'+filtered.length+' '+(filtered.length===1?'event':'events')+'</small></div>'+cards(filtered);
+  installCampusPreview(campusCode);
   if(!listMode){
     const counts=Object.fromEntries(campuses.map(([code])=>[code,filtered.filter(event=>event.university===code).length]));
     mapCleanup=mountCampusMap(main.querySelector('.map-stage'),campusCode,counts,code=>{campusCode=code;render();main.querySelector('#campus-choice')?.focus();});
   }
-}
-function dashboard(){
-  const events=live().sort(byDate);
-  const highlight=eventById(pendingEvent);
-  main.innerHTML=pageTitle('Student <span class="accent">dashboard</span>','Welcome back, '+state.profile.name+'.',button('Explore the campus map','go','discover','primary'))
-  +(highlight?.status==='Published'&&highlight.date>=today?'<div class="banner row">You were invited to '+esc(highlight.title)+button('Open invitation','details',highlight.id,'compact')+'</div>':'')
-  +'<div class="section-title"><h2>Ongoing today</h2></div>'+cards(events.filter(event=>event.date===today))
-  +'<div class="section-title"><h2>Upcoming events</h2>'+button('My events','go','registrations','','')+'</div>'+cards(events.filter(event=>event.date>today));
 }
 function showEvent(id){
   const event=eventById(id);
@@ -149,7 +157,7 @@ function showEvent(id){
 }
 function registrations(){
   const events=published().sort(byDate);
-  const list=(items,withStatus)=>items.length?items.map(event=>'<article class="panel row"><div><h3>'+esc(event.title)+'</h3><small>'+dateText(event.date)+' · '+esc(event.university)+'</small></div><div class="inline">'+(withStatus?status(state.registrations[event.id]):'')+button('View event','details',event.id,'compact')+'</div></article>').join(''):empty('Nothing here yet.');
+  const list=(items,withStatus)=>items.length?items.map(event=>'<article class="panel row"><div><h3>'+esc(event.title)+'</h3><small>'+dateText(event.date)+' · '+esc(event.university)+'</small></div><div class="inline">'+(withStatus?status(state.registrations[event.id]):'')+eventLink(event)+'</div></article>').join(''):empty('Nothing here yet.');
   main.innerHTML=pageTitle('My events','Review registrations, waitlist places, participation history and bookmarks.')
   +'<div class="section-title"><h2>Upcoming registrations</h2></div><div class="stack">'+list(events.filter(event=>event.date>=today&&state.registrations[event.id]),true)+'</div>'
   +'<div class="section-title"><h2>Participation history</h2></div><div class="stack">'+list(events.filter(event=>event.date<today&&state.registrations[event.id]),true)+'</div>'
@@ -212,7 +220,7 @@ function organiserPage(){
   +(event.reviewNote?'<p class="note">Reviewer feedback · '+esc(event.reviewNote)+'</p>':'')
   +'<div class="actions">'+button('View proposal','proposal-view',event.id,'compact')
   +(event.status==='Needs amendments'?button('Edit and resubmit','proposal',event.id,'primary compact'):'')
-  +(event.status==='Published'?button('View event','details',event.id,'compact'):'')+'</div></article>').join(''):empty('You have no event proposals yet.'))+'</div>';
+  +(event.status==='Published'?eventLink(event):'')+'</div></article>').join(''):empty('You have no event proposals yet.'))+'</div>';
 }
 function proposalForm(id){
   const old=eventById(id)||{};
@@ -230,8 +238,10 @@ function proposalForm(id){
   +field('Contact',input('contact',old.contact||'Demo organiser','required maxlength="100"'))
   +field('Eligibility',input('eligibility',old.eligibility||'All Malaysian university students','required maxlength="160"'),true)
   +field('Event description','<textarea name="description" required maxlength="1200">'+esc(old.description)+'</textarea>',true)
+  +field('Google Form responder URL',input('formUrl',old.formUrl,'type="url" required'),true)
+  +field('Registration QR image','<input type="file" name="qr" accept="image/png,image/jpeg" '+(old.qrKey?'':'required')+'>',true)
   +field('Sample kertas kerja (PDF or DOCX, ≤ 5 MB)','<input name="paper" type="file" accept=".pdf,.docx" '+(old.paper?'':'required')+'>'+(old.paper?'<small>Current sample · '+esc(old.paper)+'</small>':''),true)
-  +'</div><p class="note">Use a fictional proposal. The Python server stores the attachment for administrator review.</p><p class="note" data-error role="alert"></p><div><button class="btn primary">Submit for review</button></div></form>');
+  +'</div><p class="note">Use a fictional proposal. The demo stores the attachment in this browser for administrator review.</p><p class="note" data-error role="alert"></p><div><button class="btn primary">Submit for review</button></div></form>');
 }
 function downloadControl(event){
   return event.fileKey||event.sampleBrief?button('Download kertas kerja','download-paper',event.id,'compact'):'';
@@ -262,31 +272,52 @@ function review(id){
   +field('Reason or feedback','<textarea name="reason" maxlength="1000" placeholder="Required for amendments or rejection"></textarea>')
   +'<p role="alert" data-error class="note"></p><div><button class="btn primary">Record decision</button></div></form>');
 }
-
+function changeProposal(event,next,reason=''){
+  event.status=next;
+  event.reviewNote=reason||event.reviewNote;
+  event.history.push({action:next,at:timestamp(),reason,by:role==='admin'?'Demo administrator':state.profile.name});
+  notify(event.title+' · '+next);
+  if(dialog.open)dialog.close();
+  toast('Proposal '+next.toLowerCase()+'.');render();
+}
 function requireStudent(id){
   if(role==='student')return true;
-  pendingEvent=id;postLogin='dashboard';
-  showDialog('Sign in to continue',loginPanel('student','dashboard'));
+  pendingEvent=id;postLogin='event';
+  showDialog('Sign in to continue',loginPanel('student','event'));
   return false;
 }
-async function changeRegistration(id){
-  if(!requireStudent(id))return;
-  await mutate('student/registration',{id});
-  showEvent(id);
+function changeRegistration(id){
+  const event=eventById(id);
+  if(!event||!requireStudent(id))return;
+  const payload={status:event.status,deadline:event.deadline,capacity:event.capacity,
+    occupied:event.occupied,cancel:Boolean(state.registrations[id])};
+  applyDecision('registration',payload,result=>{
+    if(result.status)state.registrations[id]=result.status;
+    else delete state.registrations[id];
+    const message=result.status||'Registration cancelled';
+    notify(message+' · '+event.title);toast(message+'.');render();
+    if(route()!=='event')showEvent(id);
+  });
 }
 const actions={
   close:()=>dialog.close(),
   go:id=>go(id),
   login:id=>{postLogin=id;showDialog('Student sign in',loginPanel('student',id));},
-  enter:async (id,button)=>{
-    await request('session/'+id,{});await refresh();
+  enter:(id,button)=>{
+    if(!['student','admin'].includes(id))return;
+    role=id;sessionStorage.setItem('eventlane-role',role);
     if(dialog.open)dialog.close();
     go(id==='admin'?'admin':button.dataset.page||postLogin);
+    toast(id==='student'?'Signed in as demo student.':'Signed in as demo administrator.');
   },
-  signout:async ()=>{await request('session/logout',{});await refresh();pendingEvent='';go('discover');},
-  details:showEvent,
+  signout:()=>{role='';pendingEvent='';sessionStorage.removeItem('eventlane-role');go('discover');toast('Signed out.');},
+  details:id=>window.open('?event='+encodeURIComponent(id)+'#event','_blank'),
   registration:changeRegistration,
-  bookmark:async id=>{if(requireStudent(id)){await mutate('student/bookmark',{id});showEvent(id);}},
+  bookmark:id=>{
+    if(!requireStudent(id)||eventById(id)?.status!=='Published')return;
+    state.saved=state.saved.includes(id)?state.saved.filter(saved=>saved!==id):[...state.saved,id];
+    save();render();if(route()!=='event')showEvent(id);
+  },
   'clear-date':()=>{filters.when='';render();},
   'map-mode':()=>{listMode=!listMode;render();},
   campus:code=>{campusCode=code;render();document.querySelector('#campus-choice')?.focus();},
@@ -302,20 +333,32 @@ const actions={
   notifications:()=>showDialog('Notifications',role==='student'&&state.notes.length?'<div class="stack">'+state.notes.map(note=>'<div class="panel"><p>'+esc(note.message)+'</p><small>'+esc(note.at)+'</small></div>').join('')+'</div>':empty('No notifications for this account.')),
   proposal:id=>{if(role==='student')proposalForm(id);},
   'proposal-view':proposalView,
-  'download-paper':id=>{location.href='/api/proposals/'+encodeURIComponent(id)+'/attachment';},
+  'download-paper':async id=>{
+    const event=eventById(id);
+    if(!event?.owner||!(role==='admin'||(role==='student'&&event.owner==='demo-student')))return;
+    try{
+      const file=event.fileKey?await attachmentStore('readonly',event.fileKey):event.sampleBrief?new Blob([event.sampleBrief],{type:'text/plain;charset=utf-8'}):null;
+      if(!file)throw Error();
+      const url=URL.createObjectURL(file),link=document.createElement('a');
+      link.href=url;link.download=event.paper;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+    }catch{toast('The attachment could not be opened in this browser.');}
+  },
   review,
-  publish:id=>mutate('proposals/'+encodeURIComponent(id)+'/review',{decision:'Published'}),
-  invite:id=>mutate('student/invite',{id}),
-  'delete-roadmap':()=>showDialog('Delete roadmap','<div class="actions">'+button('Confirm deletion','confirm-delete','','danger')+'</div>'),
-  'confirm-delete':async ()=>{await mutate('student/delete-roadmap',{});dialog.close();}
+  publish:id=>{const event=eventById(id);if(role==='admin'&&event?.status==='Approved')changeProposal(event,'Published');},
+  invite:id=>{
+    if(role!=='student'||!teammates.some(person=>person.id===id))return;
+    const withdrawing=state.invites.includes(id);
+    state.invites=withdrawing?state.invites.filter(value=>value!==id):[...state.invites,id];
+    notify(withdrawing?'Demo invitation withdrawn.':'Demo teammate invitation recorded.');
+    teamsPage(main.querySelector('[name=query]')?.value||'');
+    toast(withdrawing?'Invitation withdrawn.':'Demo invitation recorded.');
+  },
+  'delete-roadmap':()=>showDialog('Delete roadmap','<p>Remove this goal and its milestones from the demo profile?</p><div class="actions">'+button('Delete roadmap','confirm-delete','','danger')+'</div>'),
+  'confirm-delete':()=>{if(role==='student'){state.roadmap=null;save();dialog.close();render();toast('Roadmap deleted.');}}
 };
-document.addEventListener('click',async event=>{
+document.addEventListener('click',event=>{
   const target=event.target.closest('[data-action]');
-  if(!target)return;
-  target.disabled=true;
-  try{await actions[target.dataset.action]?.(target.dataset.id,target);}
-  catch(error){toast(error.message);}
-  finally{target.disabled=false;}
+  if(target)actions[target.dataset.action]?.(target.dataset.id,target);
 });
 document.addEventListener('input',event=>{
   if(event.target.id!=='event-search')return;
@@ -334,7 +377,7 @@ document.addEventListener('change',event=>{
   }else if(target.id==='campus-choice')campusCode=target.value;
   else if(target.id==='campus-period')campusPeriod=target.value;
   else if(target.dataset.step!==undefined&&role==='student'&&state.roadmap){
-    mutate('student/milestone',{index:Number(target.dataset.step),done:target.checked}).catch(error=>{toast(error.message);render();});return;
+    state.roadmap.steps[Number(target.dataset.step)].done=target.checked;save();return;
   }else return;
   const selector=target.id?'#'+target.id:target.dataset.filter?'[data-filter="'+target.dataset.filter+'"]':'[data-cal="'+target.dataset.cal+'"]';
   render();document.querySelector(selector)?.focus();
@@ -344,40 +387,74 @@ document.addEventListener('submit',async event=>{
   if(!form.dataset.form)return;
   event.preventDefault();
   const data=Object.fromEntries(new FormData(form));
-  const kind=form.dataset.form;
-  if(kind==='team-search'){teamsPage(data.query);return;}
-  const submit=event.submitter;
-  if(submit?.disabled)return;
-  if(submit)submit.disabled=true;
-  try{
-    if(kind==='proposal'){
-      const fields=new FormData(form);
-      if(form.dataset.id)fields.set('id',form.dataset.id);
-      await mutate('proposals',fields);dialog.close();
-    }else if(kind==='review'){
-      await mutate('proposals/'+encodeURIComponent(form.dataset.id)+'/review',data);dialog.close();
-    }else{
-      await mutate('student/'+kind,data);
+  const error=message=>{form.querySelector('[data-error]').textContent=message;};
+  switch(form.dataset.form){
+    case 'team-search': if(role==='student')teamsPage(data.query);break;
+    case 'profile':
+      if(role!=='student')return;
+      state.profile={...data,name:data.name.trim()||state.profile.name,visible:Boolean(data.visible)};
+      save();render();toast('Portfolio saved.');break;
+    case 'roadmap': {
+      if(role!=='student'||!data.goal.trim())return;
+      const goal=data.goal.trim();
+      const preserve=state.roadmap?.goal===goal;
+      state.roadmap={goal,steps:preserve?state.roadmap.steps:[
+        {title:'Identify an event that supports your goal',done:false},
+        {title:'Register or connect with a teammate',done:false},
+        {title:'Attend and record what you learned',done:false}
+      ]};
+      save();render();toast('Roadmap saved.');break;
     }
-    toast('Saved.');
-  }catch(error){
-    const box=form.querySelector('[data-error]');
-    if(box)box.textContent=error.message;else toast(error.message);
-  }finally{if(submit)submit.disabled=false;}
+    case 'proposal':{
+      if(role!=='student')return;
+      const old=eventById(form.dataset.id);
+      if(old&&(old.owner!=='demo-student'||old.status!=='Needs amendments'))return;
+      if(data.deadline>data.date)return error('Choose a registration deadline on or before the event date.');
+      if(!data.title.trim()||!data.description.trim())return error('Enter an event title and description.');
+      if(!/^https:\/\/(forms\.gle\/[a-zA-Z0-9]+|docs\.google\.com\/forms\/[^?#]+\/viewform)([?#].*)?$/.test(data.formUrl))return error('Enter a Google Form responder link.');
+      let qrKey=old?.qrKey;
+      if(data.qr.size){
+        if(!['image/png','image/jpeg'].includes(data.qr.type)||data.qr.size>2*1024*1024)return error('Use a PNG or JPEG under 2 MB.');
+        qrKey=crypto.randomUUID();
+        try{await attachmentStore('readwrite',qrKey,data.qr);}catch{return error('Could not save the QR image.');}
+      }
+      if(!qrKey)return error('Upload the registration QR image.');
+      delete data.qr;
+      const file=data.paper;
+      if(file.name&&(!/\.(pdf|docx)$/i.test(file.name)||file.size>5*1024*1024||file.size===0))return error('Choose a non-empty PDF or DOCX sample up to 5 MB.');
+      if(!file.name&&!old?.paper)return error('Attach a sample kertas kerja before submitting.');
+      const entry={...old,...data,qrKey,paper:file.name||old.paper,capacity:Number(data.capacity),fee:Number(data.fee),
+        id:old?.id||'proposal-'+(crypto.randomUUID?.()||Date.now().toString(36)),owner:'demo-student',occupied:0,history:old?.history||[]};
+      entry.organiser=state.profile.name;
+      if(file.name){
+        const submit=form.querySelector('[type=submit],button:not([type])');
+        if(submit?.disabled)return;
+        if(submit)submit.disabled=true;
+        entry.fileKey=crypto.randomUUID();
+        try{await attachmentStore('readwrite',entry.fileKey,file);}
+        catch{if(submit)submit.disabled=false;return error('Could not store the attachment. Try a smaller sample file.');}
+      }
+      state.events=state.events.filter(item=>item.id!==entry.id).concat(entry);
+      changeProposal(entry,'Submitted');break;
+    }
+    case 'review':{
+      const proposal=eventById(form.dataset.id);
+      if(role!=='admin'||proposal?.status!=='Submitted'||!['Approved','Needs amendments','Rejected'].includes(data.decision))return;
+      if(data.decision!=='Approved'&&!data.reason.trim())return error('Enter a reason for the organiser.');
+      changeProposal(proposal,data.decision,data.reason.trim());break;
+    }
+  }
 });
 document.querySelector('.skip').addEventListener('click',event=>{
   event.preventDefault();
   main.focus();
 });
-window.addEventListener('hashchange',()=>{if(!state)return;render();main.focus({preventScroll:true});window.scrollTo(0,0);});
-async function start(){
-await refresh();
+window.addEventListener('hashchange',()=>{render();main.focus({preventScroll:true});window.scrollTo(0,0);});
 const invitation=new URLSearchParams(location.search).get('event');
 if(invitation&&eventById(invitation)?.status==='Published'){
   pendingEvent=invitation;
-  if(!location.hash)location.hash='dashboard';
+  if(!location.hash)location.hash='event';
 }
-if(route()==='login'&&role==='student')location.hash='dashboard';
+window.addEventListener('storage',e=>{if(e.key==='eventlane-prototype-v1'){state=readState();render();}});
+if(route()==='login'&&role==='student')location.hash='discover';
 render();
-}
-start().catch(error=>toast(error.message));

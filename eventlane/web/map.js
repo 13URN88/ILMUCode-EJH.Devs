@@ -8,7 +8,7 @@ function mountCampusMap(stage, selected, counts, onSelect) {
   const pinLayer = stage.querySelector('.pins');
   const buttons = campuses.map(([code,name])=>{
     const pin = document.createElement('button');
-    pin.type='button';
+    pin.type='button';pin.dataset.campus=code;
     pin.className='pin'+(selected===code?' selected':'');
     pin.textContent=counts[code]||'0';
     pin.title=name+' · '+pin.textContent+(pin.textContent==='1'?' event':' events');
