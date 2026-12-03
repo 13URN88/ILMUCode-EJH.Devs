@@ -404,7 +404,7 @@ const actions={
       role=fetched.profile?.role||result.role||'student';
       if(dialog.open)dialog.close();
       // Restore the event/team pop-outs if sign-in was prompted from there.
-      if(eventPopout.open&&popoutEventId){
+      if(role==='student'&&eventPopout.open&&popoutEventId){
         showEventPopout(popoutEventId);
         if(teamPopout.wasOpen)showTeamPopout();
       }else{
