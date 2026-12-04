@@ -1,4 +1,5 @@
 """HTTP endpoints backed by the Supabase database."""
+import asyncio
 import base64
 from functools import lru_cache
 from datetime import datetime, timedelta, timezone
@@ -171,17 +172,32 @@ def sign_out(response: Response, eventlane_token: str | None = Cookie(default=No
 
 
 @app.get("/api/state")
-def state(user: dict = Depends(_session)):
-    profile = get_store().profile(user["user_id"])
+async def state(user: dict = Depends(_session)):
+    store = get_store()
+    user_id = user["user_id"]
+    profile, events, registrations, saved, roadmap, notes, invites = await asyncio.gather(
+        asyncio.to_thread(store.profile, user_id),
+        asyncio.to_thread(store.events),
+        asyncio.to_thread(store.registrations, user_id),
+        asyncio.to_thread(store.bookmarks, user_id),
+        asyncio.to_thread(store.roadmap, user_id),
+        asyncio.to_thread(store.notifications, user_id),
+        asyncio.to_thread(store.invitations, user_id),
+    )
     return {
         "profile": profile,
-        "events": get_store().events(),
-        "registrations": get_store().registrations(user["user_id"]),
-        "saved": get_store().bookmarks(user["user_id"]),
-        "roadmap": get_store().roadmap(user["user_id"]),
-        "notes": get_store().notifications(user["user_id"]),
-        "invites": get_store().invitations(user["user_id"]),
+        "events": events,
+        "registrations": registrations,
+        "saved": saved,
+        "roadmap": roadmap,
+        "notes": notes,
+        "invites": invites,
     }
+
+
+@app.get("/api/notifications")
+def notifications(user: dict = Depends(_session)):
+    return get_store().notifications(user["user_id"], mark_read=True)
 
 
 @app.get("/api/events")
@@ -211,7 +227,8 @@ def download(event_id: str, attachment_id: str, user: dict = Depends(_session)):
 
 @app.post("/api/registration")
 def registration(command: RegistrationCommand, user: dict = Depends(_session)):
-    event = get_store().event(command.event_id)
+    store = get_store()
+    event = store.event(command.event_id, include_attachments=False)
     decision = RegistrationDecision(
         status=event["status"],
         deadline=event["deadline"],
@@ -220,7 +237,7 @@ def registration(command: RegistrationCommand, user: dict = Depends(_session)):
         cancel=command.cancel,
     )
     decision.resolve(datetime.now(MYT).date())  # validates the rules before writing
-    status = get_store().register(user["user_id"], command.event_id, command.cancel)
+    status = store.register(user["user_id"], command.event_id, command.cancel, event=event)
     return {"status": status}
 
 

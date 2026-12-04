@@ -359,7 +359,12 @@ function changeRegistration(id){
   const event=eventById(id);
   if(!event||!requireStudent(id))return;
   const inPopout=popoutEventId===id&&eventPopout.open;
+  const previous=state.registrations[id];
   applyDecision('registration',{event_id:id,cancel:Boolean(state.registrations[id])},result=>{
+    if(result.status)state.registrations[id]=result.status;
+    else delete state.registrations[id];
+    if(event&&(result.status==='Registered'&&!previous))event.occupied++;
+    else if(event&&previous==='Registered'&&!result.status)event.occupied=Math.max(0,event.occupied-1);
     const message=result.status||'Registration cancelled';
     toast(message+'.');
     if(inPopout)showEventPopout(id);
@@ -392,8 +397,7 @@ const actions={
       if(form.dataset.form==='signup')command.display_name=form.querySelector('[name=display_name]')?.value||'';
       const path=form.dataset.form==='signup'?'signup':'session';
       const result=await api(path,command);
-      await Promise.all([loadBootstrap(),loadTeammates()]);
-      const fetched=await fetchState();
+      const [,,fetched]=await Promise.all([loadBootstrap(),loadTeammates(),fetchState()]);
       if(!fetched)throw new Error('Your session could not be started. Please sign in again.');
       state=toAppState(fetched);
       role=fetched.profile?.role||result.role||'student';
@@ -428,7 +432,9 @@ const actions={
   },
   bookmark:id=>{
     if(!requireStudent(id)||eventById(id)?.status!=='Published')return;
-    applyDecision('bookmarks',{event_id:id},()=>{
+    applyDecision('bookmarks',{event_id:id},result=>{
+      state.saved=state.saved.filter(savedId=>savedId!==id);
+      if(result.saved)state.saved.push(id);
       if(popoutEventId===id&&eventPopout.open)showEventPopout(id);
       else if(route()!=='event')showEvent(id);
       render();
@@ -459,22 +465,21 @@ const actions={
     window.open(event.downloadHref,'_blank');
   },
   review,
-  publish:id=>{applyDecision('publish',{event_id:id},()=>{toast('Proposal published.');render();});},
+  publish:id=>{applyDecision('publish',{event_id:id},updated=>{const event=eventById(id);if(event)Object.assign(event,updated);toast('Proposal published.');render();});},
   invite:id=>{
     if(role!=='student'||!teammates.some(person=>person.id===id))return;
     applyDecision('teammates/invite',{event_id:id},result=>{
+      state.invites=Object.keys(result.invites||{});
       teamsPage(main.querySelector('[name=query]')?.value||'');
       toast(result.status==='sent'?'Invitation sent.':'Invitation withdrawn.');
     });
   },
   'delete-roadmap':()=>showDialog('Delete roadmap','<p>Remove this goal and its milestones from your profile?</p><div class="actions">'+button('Delete roadmap','confirm-delete','','danger')+'</div>'),
-  'confirm-delete':()=>{applyDecision('roadmap/delete',{},()=>{dialog.close();render();toast('Roadmap deleted.');});}
+  'confirm-delete':()=>{applyDecision('roadmap/delete',{},()=>{state.roadmap=null;dialog.close();render();toast('Roadmap deleted.');});}
 };
 async function loadNotifications(){
-  try{
-    await refreshState();
-    return state.notes;
-  }catch{return [];}
+  try{return await get('notifications');}
+  catch{return [];}
 }
 document.addEventListener('click',event=>{
   const target=event.target.closest('[data-action]');
@@ -497,7 +502,7 @@ document.addEventListener('change',event=>{
   }else if(target.id==='campus-choice')campusCode=target.value;
   else if(target.id==='campus-period')campusPeriod=target.value;
   else if(target.dataset.step!==undefined&&role==='student'&&state.roadmap){
-    applyDecision('roadmap/steps',{index:Number(target.dataset.step),done:target.checked},()=>{render();});
+    applyDecision('roadmap/steps',{index:Number(target.dataset.step),done:target.checked},roadmap=>{state.roadmap=roadmap;render();});
     return;
   }else return;
   const selector=target.id?'#'+target.id:target.dataset.filter?'[data-filter="'+target.dataset.filter+'"]':'[data-cal="'+target.dataset.cal+'"]';
@@ -527,12 +532,13 @@ document.addEventListener('submit',async event=>{
     case 'team-search': if(role==='student')teamsPage(data.query);break;
     case 'profile':
       if(role!=='student')return;
-      applyDecision('profile',{...data,name:data.name.trim()||state.profile.name,visible:Boolean(data.visible),university:data.university},()=>{
+      applyDecision('profile',{...data,name:data.name.trim()||state.profile.name,visible:Boolean(data.visible),university:data.university},profile=>{
+        state.profile=profile;
         render();toast('Portfolio saved.');
       });break;
     case 'roadmap': {
       if(role!=='student'||!data.goal.trim())return;
-      applyDecision('roadmap',{goal:data.goal.trim()},()=>{render();toast('Roadmap saved.');});break;
+      applyDecision('roadmap',{goal:data.goal.trim()},roadmap=>{state.roadmap=roadmap;render();toast('Roadmap saved.');});break;
     }
     case 'proposal':{
       if(role!=='student')return;
@@ -564,7 +570,10 @@ document.addEventListener('submit',async event=>{
           paper_name:paper.name,paper_type:paper.type||'application/octet-stream',paper_data:await toBase64(paper),
           qr_name:qr.name,qr_type:qr.type,qr_data:await toBase64(qr)
         };
-        await applyDecision('proposal',command,()=>{
+        await applyDecision('proposal',command,proposal=>{
+          const existing=state.events.findIndex(item=>item.id===proposal.id);
+          if(existing>=0)state.events[existing]=proposal;
+          else state.events.push(proposal);
           if(dialog.open)dialog.close();
           toast('Proposal submitted for review.');render();
         });
@@ -579,7 +588,9 @@ document.addEventListener('submit',async event=>{
       const proposal=eventById(form.dataset.id);
       if(role!=='admin'||proposal?.status!=='Submitted'||!['Approved','Needs amendments','Rejected'].includes(data.decision))return;
       if(data.decision!=='Approved'&&!data.reason.trim())return error('Enter a reason for the organiser.');
-      applyDecision('review',{event_id:form.dataset.id,decision:data.decision,reason:data.reason.trim()},()=>{
+      applyDecision('review',{event_id:form.dataset.id,decision:data.decision,reason:data.reason.trim()},updated=>{
+        const proposal=eventById(form.dataset.id);
+        if(proposal)Object.assign(proposal,updated);
         if(dialog.open)dialog.close();
         toast('Decision recorded.');render();
       });break;

@@ -1,22 +1,17 @@
-// Server mutation helper: posts to the FastAPI backend, toasts on failure,
-// and refreshes the database-backed state after each successful change.
+// Server mutation helper: posts to the FastAPI backend and applies its result
+// to local state without reloading every database-backed collection.
 let pendingChange = false;
 async function applyDecision(path, payload, commit) {
   if (pendingChange) return;
   pendingChange = true;
   try {
     const result = await api(path, payload);
-    await refreshState();
     commit(result);
   } catch (error) {
     toast(error.message || 'Could not complete the change.');
   } finally {
     pendingChange = false;
   }
-}
-async function refreshState(){
-  const fetched = await fetchState();
-  if(fetched) state = toAppState(fetched);
 }
 function toAppState(data){
   const events = data.events.map(event=>({

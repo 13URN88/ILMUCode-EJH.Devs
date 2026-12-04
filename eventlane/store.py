@@ -151,9 +151,11 @@ class SupabaseStore:
         )
         return [self._event_dict(row) for row in rows]
 
-    def event(self, event_id: str) -> dict[str, Any]:
+    def event(self, event_id: str, *, include_attachments: bool = True) -> dict[str, Any]:
         row = self._get_one("events", {"event_id": f"eq.{event_id}"})
         result = self._event_dict(self._must(row, "Event"))
+        if not include_attachments:
+            return result
         attachments = self.event_attachments(event_id)
         if attachments:
             paper = next(
@@ -437,9 +439,16 @@ class SupabaseStore:
         if str(event["deadline"]) < _now().date().isoformat():
             raise StoreError("Registration is closed.")
 
-    def register(self, user_id: str, event_id: str, cancel: bool) -> str | None:
-        event_row = self._get_one("events", {"event_id": f"eq.{event_id}"})
-        event = self._event_dict(self._must(event_row, "Event"))
+    def register(
+        self,
+        user_id: str,
+        event_id: str,
+        cancel: bool,
+        event: dict[str, Any] | None = None,
+    ) -> str | None:
+        if event is None:
+            event_row = self._get_one("events", {"event_id": f"eq.{event_id}"})
+            event = self._event_dict(self._must(event_row, "Event"))
         existing = self._get_one(
             "registrations",
             {"user_id": f"eq.{user_id}", "event_id": f"eq.{event_id}"},
@@ -545,20 +554,24 @@ class SupabaseStore:
             json={"user_id": user_id, "message": message, "created_at": _iso(_now()), "read_at": None},
         )
 
-    def notifications(self, user_id: str) -> list[dict[str, Any]]:
+    def notifications(self, user_id: str, *, mark_read: bool = False) -> list[dict[str, Any]]:
         rows = self._request(
             "GET",
             "notifications",
             query={"select": "*", "user_id": f"eq.{user_id}", "order": "created_at.desc", "limit": 50},
         )
-        for row in rows:
-            if not row.get("read_at"):
-                self._request(
-                    "PATCH",
-                    "notifications",
-                    query={"notification_id": f"eq.{row['notification_id']}"},
-                    json={"read_at": _iso(_now())},
-                )
+        unread_ids = [row["notification_id"] for row in rows if not row.get("read_at")]
+        if mark_read and unread_ids:
+            self._request(
+                "PATCH",
+                "notifications",
+                query={
+                    "user_id": f"eq.{user_id}",
+                    "notification_id": f"in.({','.join(unread_ids)})",
+                    "read_at": "is.null",
+                },
+                json={"read_at": _iso(_now())},
+            )
         return [
             {"message": row["message"], "at": str(row["created_at"])[:16].replace("T", " ")}
             for row in rows
