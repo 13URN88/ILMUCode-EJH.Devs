@@ -29,3 +29,4 @@ main{max-width:1600px;margin:auto;padding:29px clamp(18px,3vw,46px) 34px}.intro{
 .login-layout{max-width:440px;margin:10px 0 26px}
 .login-panel .field{margin:2px 0}
 .btn.linkish{background:none;border:0;color:var(--accent);padding:0;min-height:auto;font-weight:600}
+.button-spinner{width:.95em;height:.95em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;display:inline-block;flex:none;animation:button-spin .75s linear infinite}@keyframes button-spin{to{transform:rotate(360deg)}}.is-saving:disabled{opacity:.48;filter:saturate(.5);cursor:wait}

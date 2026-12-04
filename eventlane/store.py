@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import logging
+import os
 import secrets
+import time
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -19,6 +22,8 @@ import httpx
 from .config import ADMIN_UUID, STUDENT_UUID, SUPABASE_KEY, SUPABASE_URL
 
 MYT = timezone(timedelta(hours=8))
+_DB_TIMING = os.environ.get("EVENTLANE_DB_TIMING", "").strip().lower() in {"1", "true", "yes", "on"}
+_TIMING_LOGGER = logging.getLogger("uvicorn.error")
 
 
 class StoreError(Exception):
@@ -47,6 +52,7 @@ class SupabaseStore:
                 status_code=503,
             )
         self.client = httpx.Client(base_url=self.url, timeout=30.0)
+        self._event_form_url_available: bool | None = None
 
     # -- REST plumbing -----------------------------------------------------
 
@@ -70,6 +76,7 @@ class SupabaseStore:
         json: Any = None,
         prefer: str | None = None,
     ) -> Any:
+        started = time.perf_counter()
         try:
             response = self.client.request(
                 method,
@@ -79,7 +86,26 @@ class SupabaseStore:
                 json=json,
             )
         except httpx.HTTPError as error:
+            if _DB_TIMING:
+                elapsed_ms = (time.perf_counter() - started) * 1000
+                _TIMING_LOGGER.info(
+                    "supabase method=%s table=%s status=network-error duration_ms=%.1f error=%s",
+                    method,
+                    table,
+                    elapsed_ms,
+                    type(error).__name__,
+                )
             raise StoreError(f"Could not reach Supabase: {error}", status_code=502) from error
+        if _DB_TIMING:
+            elapsed_ms = (time.perf_counter() - started) * 1000
+            _TIMING_LOGGER.info(
+                "supabase method=%s table=%s status=%d duration_ms=%.1f response_bytes=%d",
+                method,
+                table,
+                response.status_code,
+                elapsed_ms,
+                len(response.content),
+            )
         if response.status_code >= 400:
             detail = response.text
             try:
@@ -143,12 +169,31 @@ class SupabaseStore:
             "reviewNote": "",
         }
 
-    def events(self) -> list[dict[str, Any]]:
-        rows = self._request(
-            "GET",
-            "events",
-            query={"select": "*", "order": "event_date.asc"},
+    def events(self, user_id: str | None = None, role: str | None = None) -> list[dict[str, Any]]:
+        # Keep the state payload to fields the browser consumes. form_url is
+        # optional in existing deployments, so retry without it if absent.
+        columns = (
+            "event_id,title,description,campus_code,category_name,event_date,"
+            "registration_deadline,event_time,venue,association,capacity,occupied,"
+            "fee,eligibility,contact,status,owner_user_id,organiser_name"
         )
+        include_form_url = self._event_form_url_available is not False
+        query: dict[str, Any] = {
+            "select": f"{columns},form_url" if include_form_url else columns,
+            "order": "event_date.asc",
+        }
+        if user_id and role != "admin":
+            query["or"] = f"(status.eq.Published,owner_user_id.eq.{user_id})"
+        try:
+            rows = self._request("GET", "events", query=query)
+            if include_form_url:
+                self._event_form_url_available = True
+        except StoreError as error:
+            if "form_url" not in str(error).lower():
+                raise
+            self._event_form_url_available = False
+            query["select"] = columns
+            rows = self._request("GET", "events", query=query)
         return [self._event_dict(row) for row in rows]
 
     def event(self, event_id: str, *, include_attachments: bool = True) -> dict[str, Any]:
@@ -462,7 +507,8 @@ class SupabaseStore:
                 query={"user_id": f"eq.{user_id}", "event_id": f"eq.{event_id}"},
             )
             if existing["status"] == "Registered":
-                self.update_event(event_id, {"occupied": max(0, event["occupied"] - 1)})
+                event["occupied"] = max(0, event["occupied"] - 1)
+                self.update_event(event_id, {"occupied": event["occupied"]})
             self.notify(user_id, f"Registration cancelled · {event['title']}")
             return None
         if existing:
@@ -481,7 +527,8 @@ class SupabaseStore:
             },
         )
         if status == "Registered":
-            self.update_event(event_id, {"occupied": event["occupied"] + 1})
+            event["occupied"] += 1
+            self.update_event(event_id, {"occupied": event["occupied"]})
         self.notify(user_id, f"{status} · {event['title']}")
         return status
 

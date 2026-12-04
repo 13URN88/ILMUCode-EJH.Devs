@@ -14,6 +14,8 @@ const dateText = day => displayDate.format(new Date(day+'T12:00:00Z'));
 let campuses = [];
 let categories = [];
 let teammates = [];
+let teammateLoad = null;
+let roadmapLoad = null;
 const campus = code => campuses.find(item=>item[0]===code);
 function unauthorized(response){
   if(response.status===401)window.dispatchEvent(new Event('eventlane:unauthorized'));
@@ -28,14 +30,38 @@ async function get(path){
   }
   return response.json();
 }
-async function loadBootstrap(){
-  const data = await get('bootstrap');
+function setBootstrap(data){
   campuses = data.campuses.map(row=>[row.campus_code,row.name,row.state,Number(row.longitude),Number(row.latitude)]);
   categories = data.categories;
 }
 async function loadTeammates(){
-  const rows = await get('teammates');
+  if(teammateLoad)return teammateLoad;
+  teammateLoad=(async()=>{
+  const [rows,invites] = await Promise.all([get('teammates'),get('invitations')]);
   teammates = rows.map(row=>({id:row.teammate_id,name:row.display_name,university:row.campus_code,skills:row.skills||'',interest:row.interests||''}));
+  state.invites=Object.keys(invites||{});
+  })();
+  try{return await teammateLoad;}
+  catch(error){teammateLoad=null;throw error;}
+}
+async function loadRoadmap(){
+  if(!roadmapLoad){
+    roadmapLoad=get('roadmap').then(roadmap=>{
+      state.roadmap=roadmap;
+      return roadmap;
+    }).catch(error=>{
+      roadmapLoad=null;
+      throw error;
+    });
+  }
+  return roadmapLoad;
+}
+function clearRoadmap(){
+  roadmapLoad=null;
+}
+function clearTeammates(){
+  teammates=[];
+  teammateLoad=null;
 }
 async function api(path,payload){
   const response = await fetch('/api/'+path,{
