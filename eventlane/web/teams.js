@@ -122,7 +122,7 @@ document.addEventListener('click',ev=>{
      Object.assign(t,updated);
      if(inTeamPopout)showTeamPopout();
      else render();
-   });
+   },{button:b});
  return;
  }
  if(inTeamPopout&&(v==='detail')&&t){renderTeamPopoutDetail(id);return;}
@@ -149,6 +149,6 @@ document.addEventListener('submit',ev=>{
    teamRecords().push(team);
    if(inTeamPopout)renderTeamPopoutDetail(team.id);
    else teamGo('detail',team.id);
- });
+ },{button:form.querySelector('button')});
 });
 window.addEventListener('popstate',()=>{if(route()==='teams')render();});

@@ -175,29 +175,37 @@ def sign_out(response: Response, eventlane_token: str | None = Cookie(default=No
 async def state(user: dict = Depends(_session)):
     store = get_store()
     user_id = user["user_id"]
-    profile, events, registrations, saved, roadmap, notes, invites = await asyncio.gather(
+    profile, events, registrations, saved, campuses, categories = await asyncio.gather(
         asyncio.to_thread(store.profile, user_id),
-        asyncio.to_thread(store.events),
+        asyncio.to_thread(store.events, user_id, user["role"]),
         asyncio.to_thread(store.registrations, user_id),
         asyncio.to_thread(store.bookmarks, user_id),
-        asyncio.to_thread(store.roadmap, user_id),
-        asyncio.to_thread(store.notifications, user_id),
-        asyncio.to_thread(store.invitations, user_id),
+        asyncio.to_thread(store.campuses),
+        asyncio.to_thread(store.categories),
     )
     return {
         "profile": profile,
         "events": events,
         "registrations": registrations,
         "saved": saved,
-        "roadmap": roadmap,
-        "notes": notes,
-        "invites": invites,
+        "campuses": campuses,
+        "categories": categories,
     }
 
 
 @app.get("/api/notifications")
 def notifications(user: dict = Depends(_session)):
     return get_store().notifications(user["user_id"], mark_read=True)
+
+
+@app.get("/api/roadmap")
+def roadmap(user: dict = Depends(_session)):
+    return get_store().roadmap(user["user_id"])
+
+
+@app.get("/api/invitations")
+def invitations(user: dict = Depends(_session)):
+    return get_store().invitations(user["user_id"])
 
 
 @app.get("/api/events")
@@ -238,7 +246,7 @@ def registration(command: RegistrationCommand, user: dict = Depends(_session)):
     )
     decision.resolve(datetime.now(MYT).date())  # validates the rules before writing
     status = store.register(user["user_id"], command.event_id, command.cancel, event=event)
-    return {"status": status}
+    return {"status": status, "occupied": event["occupied"]}
 
 
 @app.post("/api/bookmarks")

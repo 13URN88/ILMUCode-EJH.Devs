@@ -7,7 +7,10 @@ const opts=(items,selected)=>items.map(item=>{
   const [value,label]=Array.isArray(item)?item:[item,item];
   return '<option value="'+esc(value)+'"'+(String(value)===String(selected)?' selected':'')+'>'+esc(label)+'</option>';
 }).join('');
-const button=(label,action,id='',style='',attributes='')=>'<button type="button" class="btn '+style+'" data-action="'+esc(action)+'" data-id="'+esc(id)+'" '+attributes+'>'+label+'</button>';
+const button=(label,action,id='',style='',attributes='')=>{
+  const saving=isActionSaving(action,id);
+  return '<button type="button" class="btn '+style+(saving?' is-saving':'')+'" data-action="'+esc(action)+'" data-id="'+esc(id)+'" '+(saving?'disabled aria-busy="true" ':'')+attributes+'>'+(saving?'<span class="button-spinner" aria-hidden="true"></span>':'')+label+'</button>';
+};
 const empty=message=>'<p class="empty">'+esc(message)+'</p>';
 const emptyState={events:[],registrations:{},saved:[],roadmap:null,profile:{name:'',university:'',interests:'',skills:'',portfolio:'',visible:false},notes:[],invites:[]};
 let state=structuredClone(emptyState);
@@ -248,7 +251,9 @@ function calendarPage(){
 }
 const field=(label,html,full=false)=>'<label class="field'+(full?' full':'')+'">'+label+html+'</label>';
 const input=(name,value='',attrs='')=>'<input name="'+name+'" value="'+esc(value)+'" '+attrs+'>';
-function teamsPage(query=''){
+async function teamsPage(query=''){
+  try{await loadTeammates();}
+  catch(error){main.innerHTML=pageTitle('Find a teammate','Could not load teammates.')+'<p class="muted">'+esc(error.message)+'</p>';return;}
   const shown=teammates.filter(person=>Object.values(person).join(' ').toLowerCase().includes(query.toLowerCase()));
   main.innerHTML=pageTitle('Find a teammate','Explore student profiles by university, skill or interest.')
   +'<form class="toolbar" data-form="team-search"><label class="search">'+icon('search')+'<input name="query" aria-label="Search teammates" value="'+esc(query)+'" placeholder="Search skills or interests"></label><button class="btn">Search</button></form><div class="cards">'
@@ -265,7 +270,9 @@ function profilePage(){
   +field('Achievements and portfolio notes','<textarea name="portfolio" maxlength="1000">'+esc(profile.portfolio)+'</textarea>',true)
   +'</div><label class="choice"><input type="checkbox" name="visible" '+(profile.visible?'checked':'')+'> Make my portfolio visible</label><div><button class="btn primary">Save portfolio</button></div></form>';
 }
-function navigatorPage(){
+async function navigatorPage(){
+  try{await loadRoadmap();}
+  catch(error){main.innerHTML=pageTitle('E-Navigator','Could not load your roadmap.')+'<p class="muted">'+esc(error.message)+'</p>';return;}
   const plan=state.roadmap;
   const interestWords=(state.profile.interests+' '+(plan?.goal||'')).toLowerCase().split(/[^a-z]+/).filter(word=>word.length>3);
   const score=event=>interestWords.filter(word=>(event.title+' '+event.category+' '+event.description).toLowerCase().includes(word)).length+Number(event.university===state.profile.university);
@@ -355,21 +362,34 @@ function requireStudent(id){
   showDialog('Sign in to continue',loginPanel('login','event'));
   return false;
 }
-function changeRegistration(id){
+function changeRegistration(id,button){
   const event=eventById(id);
   if(!event||!requireStudent(id))return;
   const inPopout=popoutEventId===id&&eventPopout.open;
   const previous=state.registrations[id];
-  applyDecision('registration',{event_id:id,cancel:Boolean(state.registrations[id])},result=>{
-    if(result.status)state.registrations[id]=result.status;
+  const previousOccupied=event.occupied;
+  const cancel=Boolean(previous);
+  const predicted=cancel?null:event.occupied<event.capacity?'Registered':'Waitlisted';
+  const setRegistration=(status,occupied)=>{
+    if(status)state.registrations[id]=status;
     else delete state.registrations[id];
-    if(event&&(result.status==='Registered'&&!previous))event.occupied++;
-    else if(event&&previous==='Registered'&&!result.status)event.occupied=Math.max(0,event.occupied-1);
+    if(typeof occupied==='number')event.occupied=occupied;
+    else event.occupied=Math.max(0,previousOccupied+Number(status==='Registered')-Number(previous==='Registered'));
+  };
+  const repaint=()=>{
+    if(inPopout)showEventPopout(id);
+    else if(route()!=='event'&&dialog.open)showEvent(id);
+    render();
+  };
+  applyDecision('registration',{event_id:id,cancel:Boolean(state.registrations[id])},result=>{
+    setRegistration(result.status,result.occupied);
     const message=result.status||'Registration cancelled';
     toast(message+'.');
-    if(inPopout)showEventPopout(id);
-    else if(route()!=='event'&&result.status!==undefined)showEvent(id);
-    render();
+    repaint();
+  },{
+    apply:()=>{setRegistration(predicted);repaint();},
+    rollback:()=>{setRegistration(previous,previousOccupied);repaint();},
+    action:'registration',id,button
   });
 }
 const actions={
@@ -397,8 +417,9 @@ const actions={
       if(form.dataset.form==='signup')command.display_name=form.querySelector('[name=display_name]')?.value||'';
       const path=form.dataset.form==='signup'?'signup':'session';
       const result=await api(path,command);
-      const [,,fetched]=await Promise.all([loadBootstrap(),loadTeammates(),fetchState()]);
+      const fetched=await fetchState();
       if(!fetched)throw new Error('Your session could not be started. Please sign in again.');
+      setBootstrap(fetched);
       state=toAppState(fetched);
       role=fetched.profile?.role||result.role||'student';
       if(dialog.open)dialog.close();
@@ -416,28 +437,41 @@ const actions={
       else toast(error.message||'Sign in failed.');
     }
   },
-  signout:async()=>{
+  signout:async(_,target)=>{
+    setControlBusy(target,true);
     try{await api('session/end',{});}catch{}
-    role='';pendingEvent='';state=structuredClone(emptyState);
+    setControlBusy(target,false);
+    role='';pendingEvent='';state=structuredClone(emptyState);clearTeammates();clearRoadmap();
     closePopouts();
     history.replaceState(null,'',location.pathname+'#login');
     render();toast('Signed out.');
   },
   details:id=>{pendingEvent=id;go('event');},
   'event-page':id=>showEventPopout(id),
-  registration:id=>{
+  registration:(id,target)=>{
     if(!requireStudent(id))return;
-    if(popoutEventId===id&&eventPopout.open){changeRegistration(id);return;}
-    changeRegistration(id);
+    if(popoutEventId===id&&eventPopout.open){changeRegistration(id,target);return;}
+    changeRegistration(id,target);
   },
-  bookmark:id=>{
+  bookmark:(id,target)=>{
     if(!requireStudent(id)||eventById(id)?.status!=='Published')return;
-    applyDecision('bookmarks',{event_id:id},result=>{
+    const wasSaved=state.saved.includes(id);
+    const setSaved=saved=>{
       state.saved=state.saved.filter(savedId=>savedId!==id);
-      if(result.saved)state.saved.push(id);
+      if(saved)state.saved.push(id);
+    };
+    const repaint=()=>{
       if(popoutEventId===id&&eventPopout.open)showEventPopout(id);
-      else if(route()!=='event')showEvent(id);
+      else if(route()!=='event'&&dialog.open)showEvent(id);
       render();
+    };
+    applyDecision('bookmarks',{event_id:id},result=>{
+      setSaved(result.saved);
+      repaint();
+    },{
+      apply:()=>{setSaved(!wasSaved);repaint();},
+      rollback:()=>{setSaved(wasSaved);repaint();},
+      action:'bookmark',id,button:target
     });
   },
   'clear-date':()=>{filters.when='';render();},
@@ -452,10 +486,12 @@ const actions={
     }else calendar.day=offset(calendar.day,direction*(calendar.mode==='Week'?7:1));
     render();
   },
-  notifications:()=>{
-    loadNotifications().then(notes=>{
+  notifications:async(_,target)=>{
+    setControlBusy(target,true);
+    try{
+      const notes=await loadNotifications();
       showDialog('Notifications',notes.length?'<div class="stack">'+notes.map(note=>'<div class="panel"><p>'+esc(note.message)+'</p><small>'+esc(note.at)+'</small></div>').join('')+'</div>':empty('No notifications for this account.'));
-    });
+    }finally{setControlBusy(target,false);}
   },
   proposal:id=>{if(role==='student')proposalForm(id);},
   'proposal-view':proposalView,
@@ -465,17 +501,17 @@ const actions={
     window.open(event.downloadHref,'_blank');
   },
   review,
-  publish:id=>{applyDecision('publish',{event_id:id},updated=>{const event=eventById(id);if(event)Object.assign(event,updated);toast('Proposal published.');render();});},
-  invite:id=>{
+  publish:(id,target)=>{applyDecision('publish',{event_id:id},updated=>{const event=eventById(id);if(event)Object.assign(event,updated);toast('Proposal published.');render();},{button:target});},
+  invite:(id,target)=>{
     if(role!=='student'||!teammates.some(person=>person.id===id))return;
     applyDecision('teammates/invite',{event_id:id},result=>{
       state.invites=Object.keys(result.invites||{});
       teamsPage(main.querySelector('[name=query]')?.value||'');
       toast(result.status==='sent'?'Invitation sent.':'Invitation withdrawn.');
-    });
+    },{button:target});
   },
   'delete-roadmap':()=>showDialog('Delete roadmap','<p>Remove this goal and its milestones from your profile?</p><div class="actions">'+button('Delete roadmap','confirm-delete','','danger')+'</div>'),
-  'confirm-delete':()=>{applyDecision('roadmap/delete',{},()=>{state.roadmap=null;dialog.close();render();toast('Roadmap deleted.');});}
+  'confirm-delete':(id,target)=>{applyDecision('roadmap/delete',{},()=>{state.roadmap=null;dialog.close();render();toast('Roadmap deleted.');},{button:target});}
 };
 async function loadNotifications(){
   try{return await get('notifications');}
@@ -502,7 +538,11 @@ document.addEventListener('change',event=>{
   }else if(target.id==='campus-choice')campusCode=target.value;
   else if(target.id==='campus-period')campusPeriod=target.value;
   else if(target.dataset.step!==undefined&&role==='student'&&state.roadmap){
-    applyDecision('roadmap/steps',{index:Number(target.dataset.step),done:target.checked},roadmap=>{state.roadmap=roadmap;render();});
+    const index=Number(target.dataset.step),previous=state.roadmap.steps[index]?.done;
+    applyDecision('roadmap/steps',{index,done:target.checked},roadmap=>{state.roadmap=roadmap;render();},{
+      control:target,
+      rollback:()=>{if(state.roadmap?.steps[index])state.roadmap.steps[index].done=previous;render();}
+    });
     return;
   }else return;
   const selector=target.id?'#'+target.id:target.dataset.filter?'[data-filter="'+target.dataset.filter+'"]':'[data-cal="'+target.dataset.cal+'"]';
@@ -521,24 +561,25 @@ document.addEventListener('submit',async event=>{
       if(!emailInput.value.trim()||!emailInput.checkValidity())return error('Enter a valid email address.');
       if(!data.password||String(data.password).length<6)return error('Enter a password of at least 6 characters.');
       const submit=form.querySelector('[type=submit],button:not([type])');
-      if(submit)submit.disabled=true;
+      setControlBusy(submit,true);
       try{
         await actions.enter(null,form);
       }finally{
-        if(submit)submit.disabled=false;
+        setControlBusy(submit,false);
       }
       break;
     }
     case 'team-search': if(role==='student')teamsPage(data.query);break;
-    case 'profile':
+    case 'profile':{
       if(role!=='student')return;
       applyDecision('profile',{...data,name:data.name.trim()||state.profile.name,visible:Boolean(data.visible),university:data.university},profile=>{
         state.profile=profile;
         render();toast('Portfolio saved.');
-      });break;
+      },{button:form.querySelector('[type=submit],button:not([type])')});break;
+    }
     case 'roadmap': {
       if(role!=='student'||!data.goal.trim())return;
-      applyDecision('roadmap',{goal:data.goal.trim()},roadmap=>{state.roadmap=roadmap;render();toast('Roadmap saved.');});break;
+      applyDecision('roadmap',{goal:data.goal.trim()},roadmap=>{state.roadmap=roadmap;render();toast('Roadmap saved.');},{button:form.querySelector('[type=submit],button:not([type])')});break;
     }
     case 'proposal':{
       if(role!=='student')return;
@@ -551,7 +592,7 @@ document.addEventListener('submit',async event=>{
       if(!qr.name||!['image/png','image/jpeg'].includes(qr.type)||qr.size>2*1024*1024)return error('Use a PNG or JPEG QR image under 2 MB.');
       const submit=form.querySelector('[type=submit],button:not([type])');
       if(submit?.disabled)return;
-      if(submit)submit.disabled=true;
+      setControlBusy(submit,true);
       try{
         const toBase64=file=>new Promise((resolve,reject)=>{
           const reader=new FileReader();
@@ -576,11 +617,11 @@ document.addEventListener('submit',async event=>{
           else state.events.push(proposal);
           if(dialog.open)dialog.close();
           toast('Proposal submitted for review.');render();
-        });
+        },{button:submit});
       }catch(submissionError){
         error(submissionError.message||'Could not submit the proposal.');
       }finally{
-        if(submit)submit.disabled=false;
+        setControlBusy(submit,false);
       }
       break;
     }
@@ -593,7 +634,7 @@ document.addEventListener('submit',async event=>{
         if(proposal)Object.assign(proposal,updated);
         if(dialog.open)dialog.close();
         toast('Decision recorded.');render();
-      });break;
+      },{button:form.querySelector('[type=submit],button:not([type])')});break;
     }
   }
 });
@@ -611,8 +652,8 @@ window.addEventListener('hashchange',()=>{render();main.focus({preventScroll:tru
     fetched=await fetchState();
     if(fetched){
       role=fetched.profile?.role||'student';
+      setBootstrap(fetched);
       state=toAppState(fetched);
-      await Promise.all([loadBootstrap(),loadTeammates()]);
     }
   }catch(error){
     if(!role&&error.status===401){render();return;}
@@ -632,6 +673,8 @@ window.addEventListener('eventlane:unauthorized',()=>{
   if(!role)return;
   role='';
   state=structuredClone(emptyState);
+  clearTeammates();
+  clearRoadmap();
   pendingEvent='';
   closePopouts();
   history.replaceState(null,'',location.pathname+'#login');
