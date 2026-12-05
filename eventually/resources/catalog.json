@@ -1,0 +1,69 @@
+{
+  "campuses": [
+    [
+      "USM",
+      "Universiti Sains Malaysia",
+      "Penang",
+      100.301,
+      5.357
+    ],
+    [
+      "UKM",
+      "Universiti Kebangsaan Malaysia",
+      "Selangor",
+      101.782,
+      2.921
+    ],
+    [
+      "UTM",
+      "Universiti Teknologi Malaysia",
+      "Johor",
+      103.637,
+      1.559
+    ],
+    [
+      "UNIMAS",
+      "Universiti Malaysia Sarawak",
+      "Sarawak",
+      110.455,
+      1.464
+    ],
+    [
+      "UMS",
+      "Universiti Malaysia Sabah",
+      "Sabah",
+      116.114,
+      6.035
+    ],
+    [
+      "UM",
+      "Universiti Malaya",
+      "Kuala Lumpur",
+      101.655,
+      3.121
+    ],
+    [
+      "UTP",
+      "Universiti Teknologi PETRONAS",
+      "Perak",
+      100.979,
+      4.386
+    ]
+  ],
+  "categories": [
+    "Technology",
+    "Career",
+    "Culture",
+    "Community",
+    "Sports",
+    "Research"
+  ],
+  "colors": {
+    "Technology": "#5939a4",
+    "Career": "#145e64",
+    "Culture": "#863f68",
+    "Community": "#3b583e",
+    "Sports": "#824d2a",
+    "Research": "#3c4f80"
+  }
+}

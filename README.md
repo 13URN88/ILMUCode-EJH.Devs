@@ -1,70 +1,55 @@
-# Deploy Eventlane on Vercel
+# Eventually. — Python source edition
 
-Extract this archive into the root of your Git repository. Import the repository in Vercel. Select the directory containing pyproject.toml and vercel.json as the Root Directory. Use the FastAPI preset and default build settings.
+This standalone FastAPI application ports the deployed Eventually. revision of Eventlane Campus Teams v4 (source commit `9c60af732e79129d0d2f44f7e6645070d5e3e82b`). It includes the campus map, Discover filters, event details, calendar, external registration, participation history, certificates, teams, host messaging, notifications, public profiles and admin review.
 
-The supplied Supabase project URL and publishable key are configured. To switch projects, override SUPABASE_URL and SUPABASE_KEY together in Vercel. The backend expects the existing Eventlane schema and permissions. The original upload did not contain the referenced supabase_setup.sql migration.
+## Where to edit the landing page
 
-Deploy. Open / to view the application and /api/health to test read access to the campuses table. A successful response contains ok and campuses. Redeploy after changing environment variables.
+**Open `eventually/templates/landing.html`.** The landing page is the Discover screen shown immediately after sign-in. This single file contains its HTML, CSS, dark/light colours, header, navigation shell, event card template, campus preview and Discover filter presentation.
 
-## Database
+Search for **DISCOVER HERO** to edit the main headline and description, **DISCOVER TOOLBAR** to rearrange buttons, **CAMPUS MAP** to change the panel layout, or **EVENT DIRECTORY** for the event list and cards. The styles near the top include shared site controls. For a Discover-only change, style its specific classes or data attributes. Keep element IDs, data attributes and script order when changing presentation; they connect the controls to their actions. Save the file and refresh your browser. The separate sign-in screen lives in `templates/login.html`.
 
-All application data — campuses, events, registrations, bookmarks, profiles,
-proposals with attachments, review history, notifications, roadmaps, teammates
-and invitations — lives in Supabase PostgreSQL. The browser fetches and mutates
-it exclusively through the FastAPI backend; there is no hardcoded or
-browser-stored demo data for these records.
+Map drawing and geographic polygons are separate from the page design. They are in `static/map.js` and `static/geography.js`. Other screens and API calls are in `static/app.js`. The browser still uses JavaScript for interactive controls.
 
-Setup (once):
+## Run locally
 
-1. Create the tables listed in the project requirements in Supabase Studio.
-2. Run `supabase_setup.sql` in the SQL Editor. It grants the publishable-key
-   role access, adds permissive policies, and seeds campuses, categories, demo
-   profiles and sample teammates.
-3. Create a `.env` file next to run.py:
+Use Python 3.12. Open a terminal **inside the extracted folder that contains this README**.
 
-       SUPABASE_URL=https://<project>.supabase.co
-       SUPABASE_KEY=<publishable key>
-       EVENTLANE_STUDENT_UUID=00000000-0000-0000-0000-000000000001
-       EVENTLANE_ADMIN_UUID=00000000-0000-0000-0000-000000000002
+    python -m venv .venv
 
-   The UUIDs must match the seed rows in `supabase_setup.sql`.
+Activate with `.venv\Scripts\activate.bat` in Windows Command Prompt, `.\.venv\Scripts\Activate.ps1` in PowerShell, or `source .venv/bin/activate` on macOS/Linux. Then run:
 
-Demo sign-in creates a row in `user_sessions` with a SHA-256 token hash and a
-seven-day expiry, kept in an HTTP-only cookie. Revoking on sign-out sets
-`revoked_at`.
+    python -m pip install -r requirements.txt
+    python -m eventually create-user nadiah --role admin --name "Nadiah" --email nadiah@example.test
+    python -m eventually create-user student1 --name "Student One" --email student1@example.test
+    python -m uvicorn eventually.api:app --reload
 
-## Maintenance guide
+Replace the example names and addresses as appropriate. The creation commands prompt for a password privately. Open **http://127.0.0.1:8000** and sign in using one of the usertags you created. To test team requests between users, sign in with another account in a separate browser profile or a private window. Admin tools appear only for accounts provisioned with the admin role.
 
-| Change | File |
-| --- | --- |
-| Supabase REST access, sessions, persistence rules | eventlane/store.py |
-| HTTP endpoints and static file serving | eventlane/api.py |
-| Credentials and .env loading | eventlane/config.py |
-| Event registration, waitlists and cancellations | eventlane/registration.py |
-| Team hosting and membership rules | eventlane/teams.py |
-| Requests from the web interface | eventlane/web/api-client.js |
-| Team screens | eventlane/web/teams.js |
-| Map and campus previews | eventlane/web/map.js and campus-hover-preview.js |
-| Calendar, profile, proposals, review and navigation | eventlane/web/app.js |
+## Project structure
 
-Hosted-team records (team name, capacity, messages) stay in the browser
-because the required database schema has no team-hosting table; membership
-rules for them are still validated by the Python server. Proposal attachments
-(PDF/DOCX kertas kerja and QR images) are stored as base64 in
-`proposal_attachments.file_data` and streamed back through
-`/api/events/{id}/attachments/{id}/download`.
+| Path | Responsibility |
+|---|---|
+| eventually/api.py | FastAPI entry point, HTTP endpoints and action routing |
+| eventually/auth.py | Password hashing, sign-in sessions, roles and sign-out |
+| eventually/core.py | Database initialization, transactions, account type and shared helpers |
+| eventually/services/events.py | Event proposals, moderation, attendance and achievement verification |
+| eventually/services/community.py | Teams, memberships, requests, profiles, inboxes and themes |
+| eventually/services/files.py | Upload limits, bytes, file metadata and access rules |
+| eventually/services/state.py | Builds the account-specific data used by the frontend |
+| eventually/resources/ | SQLite schema, campus directory and fictional seed records |
+| eventually/templates/landing.html | Editable Discover landing page and site shell |
+| tests/test_workflows.py | Integration tests with independent admin, host and student sessions |
 
-Run the domain tests with `python -m unittest discover -s tests`.
+## Storage and hosting differences
 
-Map polygons are derived from Natural Earth public-domain 1:50m Admin 0
-Countries data.
+The live ChatGPT Site uses Cloudflare D1, R2 and hosted ChatGPT sign-in. This Python edition uses its own SQLite database for records **and uploaded file bytes**, and application accounts for sign-in. It ships with fictional records only. Your live users, files, events and passwords are not exported. Edits here do not publish to the live site.
 
-## Merged build notes
+The database is created on first launch (or first account creation) at `var/eventually.sqlite3`. Sample dates are anchored to that first day in Malaysia and then remain fixed. Set `EVENTUALLY_DATA` before account creation and server startup to change the storage directory. Keep this directory on a persistent disk. Stop the process before making a file-level backup of the whole directory. A deployment across several independently stored instances would need shared storage.
 
-This tree combines the Supabase-backed backend (`store.py`, `db.py`, `config.py`, session sign-in)
-with the UI/UX branch (wider 3D map, campus hover preview, team distance label, top team navigation).
+For a hosted Python deployment, use a persistent-disk ASGI host, HTTPS and the same FastAPI entry point. Set `EVENTUALLY_ORIGIN` to the external HTTPS origin so cookie security and form-origin checks use the public address. Optional organiser verification email uses `RESEND_API_KEY`, `MAIL_FROM` (verified sender) and `EVENTUALLY_ORIGIN`. Supply secrets through the environment. With email unconfigured, the in-app organiser queue and notifications work. Saving an event tracks participation on this site; the organiser handles registration externally. The sample events intentionally have no real sign-up links.
 
-- Events now come from Supabase, not `data.js`. The 13 extra demo events from the UI/UX branch are in
-  `supabase_extra_events.sql`; run it once in the SQL Editor after `supabase_setup.sql` and
-  `supabase_demo_profiles.sql`. It is safe to re-run.
-- Copy `.env.example` to `.env` and add your Supabase URL and publishable key.
+## Run the checks
+
+    python -m unittest discover -s tests -v
+
+Tests use fresh temporary databases and exercise role boundaries, persistence between clients, uploads, team capacity and approvals, messages, proposal approval, attendance and certificate verification. Email delivery is optional and requires a configured sender.

@@ -1,0 +1,111 @@
+"""Regression checks using independent authenticated clients and a temporary database."""
+import tempfile
+import unittest
+from datetime import datetime, timedelta
+from fastapi.testclient import TestClient
+
+from eventually.api import create_app
+from eventually.auth import Accounts
+from eventually.core import Database, MYT
+
+
+class WorkflowTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.store = Database(folder.name)
+        self.store.initialize()
+        self.app = create_app(folder.name)
+        self.origin = {"Origin":"http://testserver"}
+        self.clients = {}
+        with self.store.transaction(write=True) as db:
+            for tag in ("admin","host","student"):
+                Accounts(db).create(tag,tag.title(),tag+"@example.test",
+                                    "admin" if tag == "admin" else "student","Only-for-this-test!")
+        for tag in ("admin","host","student"):
+            client = TestClient(self.app)
+            self.addCleanup(client.close)
+            self.clients[tag] = client
+            r = client.post("/login",data={"usertag":tag,"password":"Only-for-this-test!"},
+                            headers=self.origin, follow_redirects=False)
+            self.assertEqual(r.status_code,303,r.text)
+
+    def state(self, tag):
+        return self.clients[tag].get("/api/state").json()
+
+    def act(self, tag, op, expected=200, **fields):
+        r = self.clients[tag].post("/api/action",json=dict(fields,op=op),headers=self.origin)
+        self.assertEqual(r.status_code,expected,r.text)
+        return r.json()
+
+    def upload(self, tag, kind, mime):
+        r = self.clients[tag].post("/api/upload",params={"kind":kind},content=b"test file",
+                                   headers={**self.origin,"Content-Type":mime,"X-File-Name":"fixture"})
+        self.assertEqual(r.status_code,200,r.text)
+        return r.json()["id"]
+
+    def test_login_shell_and_roles(self):
+        c = self.clients["student"]
+        self.assertIn('id="discover-layout"',c.get("/").text)
+        self.assertEqual(self.state("student")["me"]["role"],"student")
+        self.assertEqual(self.state("admin")["me"]["role"],"admin")
+        event_id = self.state("student")["events"][0]["id"]
+        self.act("student","delete-event",403,id=event_id)
+        self.assertEqual(c.post("/api/action",json={"op":"read"}).status_code,403)
+        self.assertEqual(c.post("/logout",headers=self.origin,follow_redirects=False).status_code,303)
+        self.assertEqual(c.get("/api/state").status_code,401)
+
+    def test_teams_profiles_and_messaging(self):
+        user = self.state("student")["me"]["id"]
+        host = self.state("host")["me"]["id"]
+        avatar = self.upload("student","avatar","image/png")
+        self.act("student","profile",name="Student B",university="UKM",avatar_url=avatar)
+        self.assertEqual(self.clients["host"].get("/api/file/"+avatar).status_code,200)
+        self.act("student","theme",theme="light")
+        self.assertEqual(self.state("student")["me"]["theme"],"light")
+        for mode in ("open","request"):
+            team = self.act("host","host",event="event-7",capacity=2,name="Team",mode=mode)["id"]
+            self.assertIn(team,[t["id"] for t in self.state("student")["teams"]])
+            self.act("student","join",id=team)
+            if mode == "request":
+                self.act("student","approve",403,id=team,user=user)
+                self.act("host","reject",id=team,user=user)
+                self.act("student","join",id=team)
+                self.act("host","approve",id=team,user=user)
+            self.act("admin","join",409,id=team)
+            self.act("student","leave",id=team)
+        self.act("student","message",recipient=host,body="Hello!")
+        self.assertEqual(self.state("host")["messages"][-1]["body"],"Hello!")
+        self.assertGreater(self.state("host")["unread"],0)
+        self.act("host","read")
+        self.assertEqual(self.state("host")["unread"],0)
+
+    def test_proposal_and_achievement(self):
+        qr = self.upload("host","qr","image/png")
+        paper = self.upload("host","paper","application/pdf")
+        day = (datetime.now(MYT)-timedelta(days=1)).date().isoformat()
+        event = self.act("host","post",title="Campus contest",university="UKM",category="Technology",
+                         description="Student presentations",venue="Hall",date=day,time="09:00",deadline=day,
+                         end=day+"T12:00",capacity=20,fee=0,qrKey=qr,fileKey=paper,paper="brief.pdf",
+                         formUrl="https://example.org/register")["id"]
+        self.assertNotIn(event,[e["id"] for e in self.state("student")["events"]])
+        self.assertEqual(self.clients["student"].get("/api/file/"+paper).status_code,403)
+        self.assertEqual(self.clients["admin"].get("/api/file/"+paper).content,b"test file")
+        self.act("admin","decision",id=event,status="Published")
+        self.act("student","track",id=event)
+        self.act("student","attendance",id=event,status="Attended")
+        self.act("student","achievement",400,id=event,result="Finalist",certificate="")
+        cert = self.upload("student","certificate","application/pdf")
+        self.act("student","achievement",id=event,result="Finalist",certificate=cert)
+        part = self.state("host")["participation"][0]
+        self.assertEqual(part["verification_status"],"pending")
+        self.assertEqual(self.clients["host"].get("/api/file/"+cert).status_code,200)
+        self.act("host","validate",id=part["id"],status="verified")
+        self.assertEqual(self.state("student")["participation"][0]["verification_status"],"verified")
+        self.act("student","untrack",id=event)
+        self.act("admin","delete-event",id=event)
+        self.assertNotIn(event,[e["id"] for e in self.state("student")["events"]])
+
+
+if __name__ == "__main__":
+    unittest.main()

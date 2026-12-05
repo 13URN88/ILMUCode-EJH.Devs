@@ -1,0 +1,91 @@
+"""Team membership, host approvals, personal profiles and direct messaging."""
+from urllib.parse import urlsplit
+
+from ..core import Service, STATES, identifier, require, utc
+
+
+class Teams(Service):
+    def get(self, key):
+        team = self.one("SELECT t.* FROM teams t JOIN events e ON e.id=t.event_id "
+                        "WHERE t.id=? AND e.status='Published' AND e.deleted_at IS NULL", key)
+        require(team, "Team unavailable.", 404)
+        return team
+
+    def host(self, b):
+        event = self.event(b["event"])
+        require(event["status"] == "Published" and event["ends"] > utc(), "Choose a current event.")
+        capacity = int(b["capacity"])
+        require(2 <= capacity <= 20 and b["name"].strip() and b["mode"] in {"open","request"},
+                "Check the team details.")
+        key = identifier()
+        self.db.execute("INSERT INTO teams VALUES(?,?,?,?,?,?,?,?)",
+                        (key, event["id"], self.actor.id, b["name"].strip()[:60], capacity,
+                         b["mode"], b.get("skills","")[:400], b.get("about","")[:500]))
+        self.db.execute("INSERT INTO team_members(team_id,user_id,status) VALUES(?,?,'approved')",
+                        (key, self.actor.id))
+        return {"id": key}
+
+    def membership(self, b):
+        team = self.get(b["id"])
+        op = b["op"]
+        host = self.actor.id == team["host_id"]
+        reviewing = op in {"approve", "reject"}
+        require(host if reviewing else not host, "Action unavailable for this account.", 403)
+        member = b["user"] if reviewing else self.actor.id
+        criteria = (team["id"], member)
+        previous = self.one("SELECT status FROM team_members WHERE team_id=? AND user_id=?", *criteria)
+        if op == "leave":
+            self.db.execute("DELETE FROM team_members WHERE team_id=? AND user_id=?", criteria)
+            return
+        if reviewing:
+            require(previous and previous["status"] == "pending", "There is no pending request.", 409)
+        else:
+            require(not previous or previous["status"] == "rejected", "Already joined or requested.", 409)
+        if op == "reject":
+            status = "rejected"
+        else:
+            count = self.one("SELECT count(*) AS n FROM team_members WHERE team_id=? AND status='approved'",
+                             team["id"])["n"]
+            require(count < team["capacity"], "The team is full.", 409)
+            status = "approved" if reviewing or team["join_mode"] == "open" else "pending"
+        self.db.execute("INSERT INTO team_members(team_id,user_id,status) VALUES(?,?,?) "
+                        "ON CONFLICT(team_id,user_id) DO UPDATE SET status=excluded.status", (*criteria,status))
+        self.note(member if reviewing else team["host_id"], f"{team['name']} · membership {status}")
+
+
+class Profiles(Service):
+    def edit(self, b):
+        target = b.get("id") or self.actor.id
+        require(target == self.actor.id or self.actor.admin, "Access denied.", 403)
+        profile = self.one("SELECT * FROM users WHERE id=?", target)
+        require(profile, "Profile unavailable.", 404)
+        name = b["name"].strip()
+        require(name and b["university"] in STATES, "Enter a name and choose a university.")
+        linkedin = b.get("linkedin_url","").strip()
+        if linkedin:
+            link = urlsplit(linkedin)
+            require(link.scheme == "https" and link.hostname in {"linkedin.com","www.linkedin.com"}
+                    and not link.username and not link.password, "Enter a LinkedIn profile URL.")
+        avatar = b.get("avatar_url") or profile["avatar_url"]
+        if avatar and avatar != profile["avatar_url"]:
+            self.owned_file(avatar,"avatar")
+        self.db.execute("UPDATE users SET name=?,university=?,linkedin_url=?,avatar_url=?,interests=?,"
+                        "skills=?,portfolio=?,updated_at=? WHERE id=?",
+                        (name[:90],b["university"],linkedin,avatar,b.get("interests","")[:400],
+                         b.get("skills","")[:400],b.get("portfolio","")[:1000],utc(),target))
+
+    def theme(self, b):
+        require(b["theme"] in {"light","dark"}, "Unknown theme.")
+        self.db.execute("UPDATE users SET theme=? WHERE id=?", (b["theme"],self.actor.id))
+
+    def message(self, b):
+        recipient, body = b["recipient"], b["body"].strip()
+        require(body and recipient != self.actor.id, "Choose another account and enter a message.")
+        require(self.one("SELECT id FROM users WHERE id=?", recipient), "Recipient unavailable.")
+        self.db.execute("INSERT INTO messages(id,sender_id,recipient_id,body) VALUES(?,?,?,?)",
+                        (identifier(),self.actor.id,recipient,body[:1000]))
+        sender = self.one("SELECT name FROM users WHERE id=?", self.actor.id)["name"]
+        self.note(recipient, f"New message from {sender}")
+
+    def read(self, b):
+        self.db.execute("UPDATE notifications SET is_read=1 WHERE user_id=?", (self.actor.id,))
