@@ -1,37 +1,22 @@
-# Local configuration and secrets
+# Local credentials and environment overrides
 .env
 .env.*
 !.env.example
 
-# Python bytecode and caches
-__pycache__/
-*.py[cod]
-*$py.class
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
+# Local database, uploads, and SQLite sidecar files
+/var/
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
 
-# Virtual environments
+# Python environments and generated caches
 .venv/
 venv/
-env/
-ENV/
-
-# Local editor and operating system files
-.vercel/
-.vscode/
-.idea/
-*.swp
-.DS_Store
-Thumbs.db
-
-# Build and test artifacts
-build/
-dist/
-*.egg-info/
+__pycache__/
+*.py[cod]
+.pytest_cache/
 .coverage
 htmlcov/
-
-# Local runtime data
-var/
-*.sqlite3

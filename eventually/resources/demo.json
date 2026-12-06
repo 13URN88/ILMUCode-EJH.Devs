@@ -1,0 +1,402 @@
+{
+  "events": [
+    {
+      "id": "event-0",
+      "created_by": null,
+      "status": "Published",
+      "university": "UKM",
+      "state": "Selangor",
+      "starts": "2026-12-05T02:00:00.000Z",
+      "ends": "2026-12-05T04:00:00.000Z",
+      "registration_url": "",
+      "data": "{\"id\":\"event-0\",\"title\":\"Build for Tomorrow\",\"university\":\"UKM\",\"category\":\"Technology\",\"date\":\"2026-12-05\",\"deadline\":\"2026-12-05\",\"venue\":\"Dewan Canselor Tun Abdul Razak\",\"description\":\"Build a small campus sustainability solution with students from across Malaysia.\",\"association\":\"Campus Innovation Lab\",\"time\":\"10:00\",\"capacity\":80,\"occupied\":31,\"fee\":0,\"eligibility\":\"All Malaysian university students\",\"contact\":\"Demo organiser\",\"status\":\"Published\",\"history\":[]}",
+      "deleted_at": null
+    },
+    {
+      "id": "event-1",
+      "created_by": null,
+      "status": "Published",
+      "university": "USM",
+      "state": "Penang",
+      "starts": "2026-12-08T01:30:00.000Z",
+      "ends": "2026-12-08T03:30:00.000Z",
+      "registration_url": "",
+      "data": "{\"id\":\"event-1\",\"title\":\"Northern Career Exchange\",\"university\":\"USM\",\"category\":\"Career\",\"date\":\"2026-12-08\",\"deadline\":\"2026-12-07\",\"venue\":\"Dewan Tuanku Syed Putra\",\"description\":\"Meet graduate recruiters and take part in practical CV review sessions.\",\"association\":\"Career Development Club\",\"time\":\"09:30\",\"capacity\":120,\"occupied\":64,\"fee\":0,\"eligibility\":\"All Malaysian university students\",\"contact\":\"Demo organiser\",\"status\":\"Published\",\"history\":[]}",
+      "deleted_at": null
+    },
+    {
+      "id": "event-2",
+      "created_by": null,
+      "status": "Published",
+      "university": "UNIMAS",
+      "state": "Sarawak",
+      "starts": "2026-12-10T03:00:00.000Z",
+      "ends": "2026-12-10T05:00:00.000Z",
+      "registration_url": "",
+      "data": "{\"id\":\"event-2\",\"title\":\"Borneo Arts Weekend\",\"university\":\"UNIMAS\",\"category\":\"Culture\",\"date\":\"2026-12-10\",\"deadline\":\"2026-12-09\",\"venue\":\"DeTAR Putra\",\"description\":\"Explore student performances, craft demonstrations and a collaborative mural.\",\"association\":\"Student Arts Collective\",\"time\":\"11:00\",\"capacity\":100,\"occupied\":72,\"fee\":0,\"eligibility\":\"All Malaysian university students\",\"contact\":\"Demo organiser\",\"status\":\"Published\",\"history\":[]}",
+      "deleted_at": null
+    },
+    {
+      "id": "event-3",
+      "created_by": null,
+      "status": "Published",
+      "university": "UMS",
+      "state": "Sabah",
+      "starts": "2026-12-12T02:00:00.000Z",
+      "ends": "2026-12-12T04:00:00.000Z",
+      "registration_url": "",
+      "data": "{\"id\":\"event-3\",\"title\":\"Code the Coast\",\"university\":\"UMS\",\"category\":\"Technology\",\"date\":\"2026-12-12\",\"deadline\":\"2026-12-11\",\"venue\":\"UMS Computer Lab\",\"description\":\"Prototype an interactive tool for a coastal conservation challenge.\",\"association\":\"Tech Society\",\"time\":\"10:00\",\"capacity\":48,\"occupied\":18,\"fee\":0,\"eligibility\":\"All Malaysian university students\",\"contact\":\"Demo organiser\",\"status\":\"Published\",\"history\":[]}",
+      "deleted_at": null
+    },
+    {
+      "id": "event-4",
+      "created_by": null,
+      "status": "Published",
+      "university": "UTM",
+      "state": "Johor",
+      "starts": "2026-12-15T00:00:00.000Z",
+      "ends": "2026-12-15T02:00:00.000Z",
+      "registration_url": "",
+      "data": "{\"id\":\"event-4\",\"title\":\"Southern Campus Relay\",\"university\":\"UTM\",\"category\":\"Sports\",\"date\":\"2026-12-15\",\"deadline\":\"2026-12-14\",\"venue\":\"Stadium Azman Hashim\",\"description\":\"Join a mixed-university relay team for a day of campus athletics.\",\"association\":\"Athletics Club\",\"time\":\"08:00\",\"capacity\":56,\"occupied\":21,\"fee\":0,\"eligibility\":\"All Malaysian university students\",\"contact\":\"Demo organiser\",\"status\":\"Published\",\"history\":[]}",
+      "deleted_at": null
+    },
+    {
+      "id": "event-5",
+      "created_by": null,
+      "status": "Published",
+      "university": "UM",
+      "state": "Kuala Lumpur",
+      "starts": "2026-12-17T06:00:00.000Z",
+      "ends": "2026-12-17T08:00:00.000Z",
+      "registration_url": "",
+      "data": "{\"id\":\"event-5\",\"title\":\"Research in Three Minutes\",\"university\":\"UM\",\"category\":\"Research\",\"date\":\"2026-12-17\",\"deadline\":\"2026-12-16\",\"venue\":\"Dewan Tunku Canselor\",\"description\":\"Watch student researchers explain their projects and meet potential collaborators.\",\"association\":\"Research Society\",\"time\":\"14:00\",\"capacity\":80,\"occupied\":24,\"fee\":0,\"eligibility\":\"All Malaysian university students\",\"contact\":\"Demo organiser\",\"status\":\"Published\",\"history\":[]}",
+      "deleted_at": null
+    },
+    {
+      "id": "event-6",
+      "created_by": null,
+      "status": "Published",
+      "university": "UTP",
+      "state": "Perak",
+      "starts": "2026-12-20T01:00:00.000Z",
+      "ends": "2026-12-20T03:00:00.000Z",
+      "registration_url": "",
+      "data": "{\"id\":\"event-6\",\"title\":\"Green Campus Field Day\",\"university\":\"UTP\",\"category\":\"Community\",\"date\":\"2026-12-20\",\"deadline\":\"2026-12-19\",\"venue\":\"Chancellor Complex\",\"description\":\"Join practical conservation and environmental data collection activities.\",\"association\":\"Green Campus Society\",\"time\":\"09:00\",\"capacity\":40,\"occupied\":40,\"fee\":0,\"eligibility\":\"All Malaysian university students\",\"contact\":\"Demo organiser\",\"status\":\"Published\",\"history\":[]}",
+      "deleted_at": null
+    },
+    {
+      "id": "event-7",
+      "created_by": null,
+      "status": "Published",
+      "university": "UKM",
+      "state": "Selangor",
+      "starts": "2026-12-07T07:00:00.000Z",
+      "ends": "2026-12-07T09:00:00.000Z",
+      "registration_url": "",
+      "data": "{\"id\":\"event-7\",\"title\":\"ILMUCode Hackathon\",\"university\":\"UKM\",\"category\":\"Technology\",\"date\":\"2026-12-07\",\"deadline\":\"2026-12-06\",\"venue\":\"FTSM Seminar Room\",\"description\":\"Build and pitch a working software prototype with a multidisciplinary student team.\",\"association\":\"Entrepreneurship Club\",\"time\":\"15:00\",\"capacity\":30,\"occupied\":8,\"fee\":0,\"eligibility\":\"All Malaysian university students\",\"contact\":\"Demo organiser\",\"status\":\"Published\",\"history\":[]}",
+      "deleted_at": null
+    },
+    {
+      "id": "event-8",
+      "created_by": null,
+      "status": "Published",
+      "university": "UKM",
+      "state": "Selangor",
+      "starts": "2026-11-30T02:00:00.000Z",
+      "ends": "2026-11-30T04:00:00.000Z",
+      "registration_url": "",
+      "data": "{\"id\":\"event-8\",\"title\":\"Volunteer Skills Exchange\",\"university\":\"UKM\",\"category\":\"Community\",\"date\":\"2026-11-30\",\"deadline\":\"2026-11-29\",\"venue\":\"Student Centre\",\"description\":\"A past demonstration event for viewing participation history.\",\"association\":\"Student Volunteers\",\"time\":\"10:00\",\"capacity\":50,\"occupied\":35,\"fee\":0,\"eligibility\":\"All Malaysian university students\",\"contact\":\"Demo organiser\",\"status\":\"Published\",\"history\":[]}",
+      "deleted_at": null
+    },
+    {
+      "id": "sample-sabah",
+      "created_by": null,
+      "status": "Submitted",
+      "university": "UMS",
+      "state": "Sabah",
+      "starts": "2026-12-12T02:00:00.000Z",
+      "ends": "2026-12-12T04:00:00.000Z",
+      "registration_url": "",
+      "data": "{\"id\":\"event-3\",\"title\":\"Sabah Student Research Showcase\",\"university\":\"UMS\",\"category\":\"Technology\",\"date\":\"2026-12-12\",\"deadline\":\"2026-12-11\",\"venue\":\"UMS Computer Lab\",\"description\":\"Prototype an interactive tool for a coastal conservation challenge.\",\"association\":\"Sabah Research Society\",\"time\":\"10:00\",\"capacity\":48,\"occupied\":18,\"fee\":0,\"eligibility\":\"All Malaysian university students\",\"contact\":\"Demo organiser\",\"status\":\"Published\",\"history\":[{\"action\":\"Submitted\",\"at\":\"Demo submission\",\"by\":\"Farah Lim\"}],\"organiser\":\"Farah Lim\",\"paper\":\"Sample proposal brief.txt\",\"sampleBrief\":\"Sabah Student Research Showcase\\nSabah Research Society\\nVenue: UMS Computer Lab\"}",
+      "deleted_at": null
+    },
+    {
+      "id": "sample-penang",
+      "created_by": null,
+      "status": "Submitted",
+      "university": "USM",
+      "state": "Penang",
+      "starts": "2026-12-08T01:30:00.000Z",
+      "ends": "2026-12-08T03:30:00.000Z",
+      "registration_url": "",
+      "data": "{\"id\":\"event-1\",\"title\":\"Penang Graduate Skills Clinic\",\"university\":\"USM\",\"category\":\"Career\",\"date\":\"2026-12-08\",\"deadline\":\"2026-12-07\",\"venue\":\"Dewan Tuanku Syed Putra\",\"description\":\"Meet graduate recruiters and take part in practical CV review sessions.\",\"association\":\"Graduate Careers Club\",\"time\":\"09:30\",\"capacity\":120,\"occupied\":64,\"fee\":0,\"eligibility\":\"All Malaysian university students\",\"contact\":\"Demo organiser\",\"status\":\"Published\",\"history\":[{\"action\":\"Submitted\",\"at\":\"Demo submission\",\"by\":\"Adam Tan\"}],\"organiser\":\"Adam Tan\",\"paper\":\"Sample proposal brief.txt\",\"sampleBrief\":\"Penang Graduate Skills Clinic\\nGraduate Careers Club\\nVenue: Dewan Tuanku Syed Putra\"}",
+      "deleted_at": null
+    }
+  ],
+  "users": [
+    {
+      "id": "sample-seed-ilmu-0",
+      "email": "",
+      "usertag": "sample-seed-ilmu-0",
+      "name": "Amir",
+      "role": "student",
+      "university": "",
+      "skills": "",
+      "interests": "",
+      "portfolio": "",
+      "avatar_url": "",
+      "linkedin_url": "",
+      "theme": "dark",
+      "updated_at": null
+    },
+    {
+      "id": "sample-seed-ilmu-1",
+      "email": "",
+      "usertag": "sample-seed-ilmu-1",
+      "name": "Hana",
+      "role": "student",
+      "university": "",
+      "skills": "",
+      "interests": "",
+      "portfolio": "",
+      "avatar_url": "",
+      "linkedin_url": "",
+      "theme": "dark",
+      "updated_at": null
+    },
+    {
+      "id": "sample-seed-null-0",
+      "email": "",
+      "usertag": "sample-seed-null-0",
+      "name": "Sofia",
+      "role": "student",
+      "university": "",
+      "skills": "",
+      "interests": "",
+      "portfolio": "",
+      "avatar_url": "",
+      "linkedin_url": "",
+      "theme": "dark",
+      "updated_at": null
+    },
+    {
+      "id": "sample-seed-null-1",
+      "email": "",
+      "usertag": "sample-seed-null-1",
+      "name": "Hakim",
+      "role": "student",
+      "university": "",
+      "skills": "",
+      "interests": "",
+      "portfolio": "",
+      "avatar_url": "",
+      "linkedin_url": "",
+      "theme": "dark",
+      "updated_at": null
+    },
+    {
+      "id": "sample-seed-full-0",
+      "email": "",
+      "usertag": "sample-seed-full-0",
+      "name": "Lina",
+      "role": "student",
+      "university": "",
+      "skills": "",
+      "interests": "",
+      "portfolio": "",
+      "avatar_url": "",
+      "linkedin_url": "",
+      "theme": "dark",
+      "updated_at": null
+    },
+    {
+      "id": "sample-seed-full-1",
+      "email": "",
+      "usertag": "sample-seed-full-1",
+      "name": "Mei",
+      "role": "student",
+      "university": "",
+      "skills": "",
+      "interests": "",
+      "portfolio": "",
+      "avatar_url": "",
+      "linkedin_url": "",
+      "theme": "dark",
+      "updated_at": null
+    },
+    {
+      "id": "sample-seed-full-2",
+      "email": "",
+      "usertag": "sample-seed-full-2",
+      "name": "Nur",
+      "role": "student",
+      "university": "",
+      "skills": "",
+      "interests": "",
+      "portfolio": "",
+      "avatar_url": "",
+      "linkedin_url": "",
+      "theme": "dark",
+      "updated_at": null
+    },
+    {
+      "id": "sample-seed-film-0",
+      "email": "",
+      "usertag": "sample-seed-film-0",
+      "name": "Maya",
+      "role": "student",
+      "university": "",
+      "skills": "",
+      "interests": "",
+      "portfolio": "",
+      "avatar_url": "",
+      "linkedin_url": "",
+      "theme": "dark",
+      "updated_at": null
+    },
+    {
+      "id": "sample-seed-film-1",
+      "email": "",
+      "usertag": "sample-seed-film-1",
+      "name": "Nur",
+      "role": "student",
+      "university": "",
+      "skills": "",
+      "interests": "",
+      "portfolio": "",
+      "avatar_url": "",
+      "linkedin_url": "",
+      "theme": "dark",
+      "updated_at": null
+    },
+    {
+      "id": "sample-seed-relay-0",
+      "email": "",
+      "usertag": "sample-seed-relay-0",
+      "name": "Rizal",
+      "role": "student",
+      "university": "",
+      "skills": "",
+      "interests": "",
+      "portfolio": "",
+      "avatar_url": "",
+      "linkedin_url": "",
+      "theme": "dark",
+      "updated_at": null
+    }
+  ],
+  "teams": [
+    {
+      "id": "seed-ilmu",
+      "event_id": "event-7",
+      "host_id": "sample-seed-ilmu-0",
+      "name": "Bangi Builders",
+      "capacity": 4,
+      "join_mode": "open",
+      "skills": "Frontend, UI/UX",
+      "about": "Demonstration team"
+    },
+    {
+      "id": "seed-null",
+      "event_id": "event-7",
+      "host_id": "sample-seed-null-0",
+      "name": "Null Pointers",
+      "capacity": 3,
+      "join_mode": "open",
+      "skills": "Backend",
+      "about": "Demonstration team"
+    },
+    {
+      "id": "seed-full",
+      "event_id": "event-7",
+      "host_id": "sample-seed-full-0",
+      "name": "Segfault",
+      "capacity": 3,
+      "join_mode": "open",
+      "skills": "Frontend",
+      "about": "Demonstration team"
+    },
+    {
+      "id": "seed-film",
+      "event_id": "event-2",
+      "host_id": "sample-seed-film-0",
+      "name": "Creative Collective",
+      "capacity": 3,
+      "join_mode": "open",
+      "skills": "Video",
+      "about": "Demonstration team"
+    },
+    {
+      "id": "seed-relay",
+      "event_id": "event-4",
+      "host_id": "sample-seed-relay-0",
+      "name": "Campus Sprinters",
+      "capacity": 5,
+      "join_mode": "open",
+      "skills": "Running",
+      "about": "Demonstration team"
+    }
+  ],
+  "team_members": [
+    {
+      "team_id": "seed-ilmu",
+      "user_id": "sample-seed-ilmu-0",
+      "status": "approved",
+      "joined_at": "2026-12-05 04:04:35"
+    },
+    {
+      "team_id": "seed-ilmu",
+      "user_id": "sample-seed-ilmu-1",
+      "status": "approved",
+      "joined_at": "2026-12-05 04:04:35"
+    },
+    {
+      "team_id": "seed-null",
+      "user_id": "sample-seed-null-0",
+      "status": "approved",
+      "joined_at": "2026-12-05 04:04:35"
+    },
+    {
+      "team_id": "seed-null",
+      "user_id": "sample-seed-null-1",
+      "status": "approved",
+      "joined_at": "2026-12-05 04:04:35"
+    },
+    {
+      "team_id": "seed-full",
+      "user_id": "sample-seed-full-0",
+      "status": "approved",
+      "joined_at": "2026-12-05 04:04:35"
+    },
+    {
+      "team_id": "seed-full",
+      "user_id": "sample-seed-full-1",
+      "status": "approved",
+      "joined_at": "2026-12-05 04:04:35"
+    },
+    {
+      "team_id": "seed-full",
+      "user_id": "sample-seed-full-2",
+      "status": "approved",
+      "joined_at": "2026-12-05 04:04:35"
+    },
+    {
+      "team_id": "seed-film",
+      "user_id": "sample-seed-film-0",
+      "status": "approved",
+      "joined_at": "2026-12-05 04:04:35"
+    },
+    {
+      "team_id": "seed-film",
+      "user_id": "sample-seed-film-1",
+      "status": "approved",
+      "joined_at": "2026-12-05 04:04:35"
+    },
+    {
+      "team_id": "seed-relay",
+      "user_id": "sample-seed-relay-0",
+      "status": "approved",
+      "joined_at": "2026-12-05 04:04:35"
+    }
+  ]
+}

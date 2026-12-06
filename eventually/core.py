@@ -75,10 +75,28 @@ class Database:
                     for statement in (RESOURCES / "schema.sql").read_text().split(";"):
                         if statement.strip():
                             db.execute(statement)
+                    self._seed(db)
                     db.execute("PRAGMA user_version=1")
                 if db.execute("PRAGMA user_version").fetchone()[0] == 1:
                     db.execute("ALTER TABLE event_participation ADD COLUMN registered_at TEXT")
                     db.execute("PRAGMA user_version=2")
+
+    def _seed(self, db):
+        sample = json.loads((RESOURCES / "demo.json").read_text())
+        reference = date.fromisoformat(json.loads(sample["events"][0]["data"])["date"])
+        shift = datetime.now(MYT).date() - reference
+        for row in sample["events"]:
+            detail = json.loads(row["data"])
+            for key in ("date", "deadline"):
+                detail[key] = (date.fromisoformat(detail[key]) + shift).isoformat()
+            for key in ("starts", "ends"):
+                row[key] = utc(datetime.fromisoformat(row[key]) + shift)
+            row["data"] = json.dumps(detail)
+        for table in ("users", "events", "teams", "team_members"):
+            for row in sample[table]:
+                columns = ", ".join(row)
+                placeholders = ", ".join("?" for _ in row)
+                db.execute(f"INSERT INTO {table} ({columns}) VALUES ({placeholders})", tuple(row.values()))
 
 
 class Service:

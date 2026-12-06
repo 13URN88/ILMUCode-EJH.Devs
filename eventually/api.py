@@ -1,21 +1,32 @@
-"""FastAPI shell for the Supabase Auth, PostgREST, and Storage backed site."""
+"""FastAPI entry point. Business rules live in the service classes."""
 import json
 import os
-from html import escape
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote, unquote
 
-from fastapi import FastAPI, Form, Request, Response
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+import httpx
+from fastapi import FastAPI, Form, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from .core import BASE, AppError, require
-from .supabase import Supabase
-from .supabase_app import SupabaseApplication
+from .auth import Accounts, COOKIE, LIFETIME
+from .core import BASE, CATALOG, AppError, Database, require
+from .services.community import Profiles, Teams
+from .services.events import Events, Participation
+from .services.files import Files
+from .services.state import Dashboard
 
-ACCESS_COOKIE = "eventually_access"
-REFRESH_COOKIE = "eventually_refresh"
+
+# The frontend's existing operation names are the API contract.
+OPERATIONS = {
+    Profiles: {"profile": "edit", "profile-photo": "change_photo", "theme": "theme", "message": "message", "read": "read"},
+    Events: {"post": "post", "decision": "decision", "delete-event": "delete"},
+    Participation: {"track": "track", "register": "register", "untrack": "untrack", "validate": "validate",
+                    "attendance": "record", "achievement": "record"},
+    Teams: {"host": "host", **dict.fromkeys(("join", "approve", "reject", "leave"), "membership")},
+}
+HANDLERS = {op: (cls, getattr(cls, method)) for cls, actions in OPERATIONS.items() for op, method in actions.items()}
 
 
 def check_origin(request):
@@ -28,52 +39,25 @@ def secure_cookie(request):
     return (os.getenv("EVENTUALLY_ORIGIN") or str(request.base_url)).startswith("https://")
 
 
-def write_session(response, tokens, secure):
-    response.set_cookie(ACCESS_COOKIE, tokens["access_token"],
-                        max_age=int(tokens.get("expires_in", 3600)), httponly=True,
-                        secure=secure, samesite="lax", path="/")
-    response.set_cookie(REFRESH_COOKIE, tokens["refresh_token"], max_age=60 * 60 * 24 * 60,
-                        httponly=True, secure=secure, samesite="lax", path="/")
-
-
-def auth_page(message="", tab="signin", status=200):
-    page = (BASE / "templates/login.html").read_text()
-    if tab == "signup":
-        page = page.replace('id="signin" class="form active"', 'id="signin" class="form"')
-        page = page.replace('id="signup" class="form"', 'id="signup" class="form active"')
-    page = page.replace("<!-- signin-error -->", escape(message) if tab == "signin" else "")
-    page = page.replace("<!-- signup-error -->", escape(message) if tab == "signup" else "")
-    return HTMLResponse(page, status)
-
-
-def signed_in(request, response):
-    access = request.cookies.get(ACCESS_COOKIE, "")
-    refresh = request.cookies.get(REFRESH_COOKIE, "")
-    if not access and not refresh:
-        raise AppError("Sign in to continue.", 401)
-    client = Supabase(access)
+def email_reviewer(recipient):
+    key, sender, origin = (os.getenv(k) for k in ("RESEND_API_KEY","MAIL_FROM","EVENTUALLY_ORIGIN"))
+    if not (key and sender and origin):
+        return
     try:
-        if access:
-            try:
-                user = client.auth_user()
-                return client, user
-            except AppError as error:
-                if error.status != 401 or not refresh:
-                    raise
-        tokens = client.auth_refresh(refresh)
-        client.close()
-        client = Supabase(tokens["access_token"])
-        user = client.auth_user()
-        write_session(response, tokens, secure_cookie(request))
-        return client, user
-    except Exception:
-        client.close()
-        raise
+        result = httpx.post("https://api.resend.com/emails", timeout=8, headers={"Authorization":f"Bearer {key}"},
+                            json={"from":sender,"to":[recipient],"subject":"Eventually. · Achievement awaiting validation",
+                                  "text":f"Open My Events → Validate achievements at {origin} to review the certificate."})
+        result.raise_for_status()
+    except httpx.HTTPError:
+        return "Submitted. The verification email could not be delivered."
 
 
-def create_app():
+def create_app(folder: Path | None = None):
+    store = Database(folder)
+
     @asynccontextmanager
     async def lifespan(_app):
+        store.initialize()
         yield
 
     app = FastAPI(title="Eventually.", lifespan=lifespan)
@@ -81,7 +65,7 @@ def create_app():
 
     @app.exception_handler(AppError)
     async def app_error(request, exc):
-        return JSONResponse({"error": exc.message}, status_code=exc.status)
+        return JSONResponse({"error":exc.message}, status_code=exc.status)
 
     @app.middleware("http")
     async def response_headers(request, call_next):
@@ -91,138 +75,105 @@ def create_app():
             response.headers["Cache-Control"] = "private, no-store"
         return response
 
+    def actor(db,request):
+        return Accounts(db).current(request.cookies.get(COOKIE,""))
+
     @app.get("/")
     def landing(request: Request):
-        if not request.cookies.get(ACCESS_COOKIE) and not request.cookies.get(REFRESH_COOKIE):
-            return RedirectResponse("/login", 303)
+        with store.transaction() as db:
+            try:
+                actor(db,request)
+            except AppError:
+                return RedirectResponse("/login",303)
         return FileResponse(BASE / "templates/landing.html")
 
     @app.get("/catalog.js")
     def catalog():
-        palette = json.loads((BASE / "resources/catalog.json").read_text())
-        script = "const campuses=[]; let categories=[]; const colors=" + json.dumps(palette.get("colors", {})) + ";"
-        return Response(script, media_type="application/javascript")
+        script = "\n".join(f"const {k}={json.dumps(v)};" for k,v in CATALOG.items())
+        return Response(script,media_type="application/javascript")
 
     @app.get("/login")
     def login_form():
-        return auth_page()
+        return FileResponse(BASE / "templates/login.html")
 
     @app.post("/login")
-    def login(request: Request, email: str = Form(), password: str = Form()):
+    def login(request: Request, usertag: str = Form(), password: str = Form()):
         check_origin(request)
-        try:
-            client = Supabase()
-        except AppError as error:
-            return auth_page(error.message, "signin", error.status)
-        try:
-            tokens = client.auth_password(email.strip(), password)
-        except AppError as error:
-            return auth_page(error.message, "signin", error.status)
-        finally:
-            client.close()
-        response = RedirectResponse("/", 303)
-        write_session(response, tokens, secure_cookie(request))
+        with store.transaction(write=True) as db:
+            try:
+                token = Accounts(db).login(usertag,password)
+            except AppError:
+                html = (BASE / "templates/login.html").read_text().replace("<!-- error -->","Invalid usertag or password.")
+                return HTMLResponse(html,401)
+        response = RedirectResponse("/",303)
+        response.set_cookie(COOKIE,token,max_age=LIFETIME,httponly=True,secure=secure_cookie(request),samesite="lax")
         return response
-
-    @app.post("/signup")
-    def signup(request: Request, name: str = Form(), email: str = Form(), password: str = Form()):
-        check_origin(request)
-        if len(password) < 10:
-            return auth_page("Use a password with at least 10 characters.", "signup", 400)
-        try:
-            client = Supabase()
-        except AppError as error:
-            return auth_page(error.message, "signup", error.status)
-        try:
-            redirect_to = (os.getenv("EVENTUALLY_ORIGIN") or str(request.base_url)).rstrip("/") + "/login"
-            result = client.auth_signup(email.strip(), password, name.strip()[:90], redirect_to)
-        except AppError as error:
-            return auth_page(error.message, "signup", error.status)
-        finally:
-            client.close()
-        tokens = result.get("session") if isinstance(result, dict) else None
-        if not tokens and isinstance(result, dict) and result.get("access_token"):
-            tokens = result
-        if tokens:
-            response = RedirectResponse("/", 303)
-            write_session(response, tokens, secure_cookie(request))
-            return response
-        return auth_page("Check your email for the confirmation link, then sign in.", "signup", 200)
 
     @app.get("/logout")
     def confirm_logout():
-        return HTMLResponse('<title>Sign out</title><form method="post">'
-                            '<button>Sign out</button> <a href="/">Cancel</a></form>')
+        return HTMLResponse('<title>Sign out · Eventually.</title><form method="post">'
+                            '<button>Sign out of Eventually.</button> <a href="/">Cancel</a></form>')
 
     @app.post("/logout")
     def logout(request: Request):
         check_origin(request)
-        try:
-            client, _user = signed_in(request, Response())
-            try:
-                client.auth_logout()
-            except AppError:
-                pass
-            finally:
-                client.close()
-        except AppError:
-            pass
-        response = RedirectResponse("/login", 303)
-        response.delete_cookie(ACCESS_COOKIE, path="/")
-        response.delete_cookie(REFRESH_COOKIE, path="/")
+        with store.transaction(write=True) as db:
+            Accounts(db).logout(request.cookies.get(COOKIE,""))
+        response = RedirectResponse("/login",303)
+        response.delete_cookie(COOKIE)
         return response
 
     @app.get("/api/state")
-    def state(request: Request, response: Response):
-        client, user = signed_in(request, response)
-        try:
-            return SupabaseApplication(client, user).snapshot()
-        finally:
-            client.close()
+    def state(request: Request):
+        with store.transaction() as db:
+            return Dashboard(db,actor(db,request)).snapshot()
 
     @app.post("/api/action")
-    def action(request: Request, response: Response, payload: dict):
+    def action(request: Request, payload: dict):
         check_origin(request)
-        require(all(isinstance(value, (str, int, float, bool)) or value is None for value in payload.values()),
-                "Invalid form values.")
-        client, user = signed_in(request, response)
-        try:
-            return SupabaseApplication(client, user).action(payload)
-        finally:
-            client.close()
+        op = payload.get("op")
+        require(isinstance(op,str) and op in HANDLERS,"Unknown action.")
+        require(all(isinstance(v,(str,int,float)) for v in payload.values()), "Invalid form values.")
+        recipient = None
+        with store.transaction(write=True) as db:
+            current = actor(db,request)
+            cls,method = HANDLERS[op]
+            service = cls(db,current)
+            try:
+                result = method(service,payload) or {"ok":True}
+            except (KeyError,ValueError,TypeError,AttributeError,OverflowError) as err:
+                raise AppError("Check the form fields and try again.") from err
+            if op == "achievement":
+                recipient = service.one("SELECT u.email FROM users u JOIN events e ON e.created_by=u.id WHERE e.id=?",
+                                        payload["id"])["email"]
+        if recipient:
+            warning = email_reviewer(recipient)
+            if warning:
+                result["warning"] = warning
+        return result
 
     @app.post("/api/upload")
-    async def upload(request: Request, response: Response, kind: str):
+    async def upload(request: Request, kind: str):
         check_origin(request)
-        client, user = signed_in(request, response)
-        try:
-            mime = request.headers.get("content-type", "").split(";", 1)[0].strip()
-            max_size = (2 if kind in {"avatar", "qr"} else 5) * 1024 * 1024
-            body = bytearray()
-            async for chunk in request.stream():
-                require(len(body) + len(chunk) <= max_size, "File too large.", 413)
-                body.extend(chunk)
-            filename = unquote(request.headers.get("x-file-name", "attachment"))
-            return SupabaseApplication(client, user).upload(kind, mime, filename, bytes(body))
-        finally:
-            client.close()
+        with store.transaction() as db:
+            actor(db,request)
+        mime = request.headers.get("content-type","")
+        limit = Files.limit(kind,mime)
+        body = bytearray()
+        async for chunk in request.stream():
+            require(len(body)+len(chunk) <= limit,"File too large.",413)
+            body.extend(chunk)
+        name = unquote(request.headers.get("x-file-name","attachment"))
+        with store.transaction(write=True) as db:
+            return Files(db,actor(db,request)).store(kind,mime,name,bytes(body))
 
-    @app.get("/api/file/{key:path}")
-    def download(key: str, request: Request, response: Response):
-        client, user = signed_in(request, response)
-        try:
-            mime, filename, body = SupabaseApplication(client, user).download(key)
-            safe_name = quote(filename, safe="")
-            file_response = Response(body, media_type=mime, headers={
-                "Content-Disposition": f"inline; filename*=UTF-8''{safe_name}",
-                "X-Content-Type-Options": "nosniff",
-            })
-            file_response.raw_headers.extend(
-                (name, value) for name, value in response.raw_headers if name.lower() == b"set-cookie"
-            )
-            return file_response
-        finally:
-            client.close()
+    @app.get("/api/file/{key}")
+    def download(key: str, request: Request, inline: bool = False):
+        with store.transaction() as db:
+            meta,body = Files(db,actor(db,request)).get(key)
+        mode = "inline" if (meta["kind"] in {"qr","avatar"} or (inline and meta["mime"] == "application/pdf")) else "attachment"
+        return Response(body,media_type=meta["mime"],headers={
+            "Content-Disposition":f"{mode}; filename*=UTF-8''{quote(meta['name'],safe='')}"})
 
     return app
 
