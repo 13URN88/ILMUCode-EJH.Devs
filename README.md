@@ -15,6 +15,8 @@ Eventually. is a FastAPI site whose application data, sign-in, and uploads are s
    WHERE user_id = (SELECT id FROM auth.users WHERE email = 'admin@example.com');
    ```
 
+If admin profile saves fail with a `Could not find the function public.admin_update_profile ... in the schema cache` error, run [`eventually/resources/admin_update_profile_rpc_fix.sql`](eventually/resources/admin_update_profile_rpc_fix.sql) in the Supabase SQL Editor. It recreates the RPC with the argument names expected by the app, restores authenticated-only execution, and asks PostgREST to reload its schema cache.
+
 The upgrade removes only the nine bundled catalogue rows matching their seeded IDs and contact marker, plus four bundled teammate-directory rows. Submitted proposals and user-created records are left in place.
 
 ## Run locally
