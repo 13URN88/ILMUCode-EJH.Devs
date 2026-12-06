@@ -178,7 +178,7 @@ function adminPage(){
 function teamRoute(view,id=''){resetTab('teams');groupView=view;groupKey=id;render()}
 const actions={
  close:()=>dialog.close(),drawer:()=>{document.body.classList.toggle(matchMedia('(max-width:820px)').matches?'drawer-open':'drawer-closed');render()},
- settings:()=>showDialog('Settings',section('Personalisation',button('Dark mode','theme','dark','',data.me.theme==='dark'?'aria-pressed="true"':'')+button('Light mode','theme','light','',data.me.theme==='light'?'aria-pressed="true"':''))+'<p><a class="btn" target="_top" href="/logout">Sign out</a></p>'),
+ settings:()=>showDialog('Settings',section('Personalisation',button('Dark mode','theme','dark','',data.me.theme==='dark'?'aria-pressed="true"':'')+button('Light mode','theme','light','',data.me.theme==='light'?'aria-pressed="true"':''))+'<form method="post" action="/logout" target="_top"><button class="btn" type="submit">Sign out</button></form>'),
  theme:async id=>{await mutate('theme',{theme:id});dialog.close();render()},
  'admin-view':id=>resetTab(id),admin:()=>resetTab('admin'),'my-profile':()=>showDialog('Profile','<div class="actions">'+button('View Profile','open-profile')+'<form method="post" action="/logout"><button class="btn">Sign Out</button></form></div>'),
  'open-profile':()=>resetTab('profile'),

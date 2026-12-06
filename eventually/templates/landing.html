@@ -730,14 +730,91 @@ progress{accent-color:var(--mint);
   color:white}
 .phase-upcoming{background:#354f88;
   color:white}
-.skeleton{height:16rem;
-  border-radius:14px;
-  background:linear-gradient(100deg,var(--panel) 20%,var(--line) 45%,var(--panel) 70%);
-  background-size:200%;
-  animation:pulse 1.4s ease-in-out infinite}
-@keyframes pulse{to{background-position:-200% 0}
+.loading-state {
+  min-height: 16rem;
 }
-@media(prefers-reduced-motion:reduce){.skeleton{animation:none}
+.skeleton-page {
+  display: grid;
+  gap: 24px;
+}
+.skeleton-intro {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+.skeleton-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.skeleton-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 16px;
+}
+.skeleton-card {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-height: 275px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.skeleton-shimmer {
+  background: linear-gradient(
+    100deg,
+    var(--panel) 20%,
+    var(--line) 45%,
+    var(--panel) 70%
+  );
+  background-size: 200%;
+  animation: pulse 1.4s ease-in-out infinite;
+}
+.skeleton-line {
+  height: 14px;
+  border-radius: 7px;
+}
+.skeleton-title {
+  width: min(380px, 72%);
+  height: 42px;
+  border-radius: 10px;
+}
+.skeleton-summary {
+  width: min(520px, 90%);
+}
+.skeleton-filter {
+  width: 116px;
+  height: 40px;
+  border-radius: 8px;
+}
+.skeleton-filter.wide {
+  width: 210px;
+}
+.skeleton-poster {
+  height: 128px;
+  margin: -16px -16px 2px;
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+.skeleton-line.short {
+  width: 42%;
+}
+.skeleton-line.medium {
+  width: 68%;
+}
+.skeleton-line.long {
+  width: 92%;
+}
+@keyframes pulse {
+  to {
+    background-position: -200% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-shimmer {
+    animation: none;
+  }
 }
 .drawer-closed .sidebar{display:none}
 .drawer-closed .layout{grid-template-columns:1fr}
@@ -883,7 +960,44 @@ body,main,.panel{background:white!important;
 </aside>
 <div class="workspace">
 <header class="topbar"><button class="btn compact" data-action="drawer" aria-label="Toggle navigation" aria-expanded="true">☰</button><div class="breadcrumbs"><span><b class="event-blue">Event</b>ually.</span><span aria-hidden="true">/</span><strong id="crumb">Discover</strong></div><div id="account"></div></header>
-<main id="main" tabindex="-1"><div class="skeleton" role="status" aria-label="Loading events"></div></main>
+<main id="main" tabindex="-1">
+  <div class="loading-state" role="status" aria-label="Loading your campus events">
+    <div class="skeleton-page" aria-hidden="true">
+      <div class="skeleton-intro">
+        <div class="skeleton-shimmer skeleton-title"></div>
+        <div class="skeleton-shimmer skeleton-line skeleton-summary"></div>
+      </div>
+      <div class="skeleton-filters">
+        <div class="skeleton-shimmer skeleton-filter wide"></div>
+        <div class="skeleton-shimmer skeleton-filter"></div>
+        <div class="skeleton-shimmer skeleton-filter"></div>
+      </div>
+      <div class="skeleton-cards">
+        <article class="skeleton-card">
+          <div class="skeleton-shimmer skeleton-poster"></div>
+          <div class="skeleton-shimmer skeleton-line short"></div>
+          <div class="skeleton-shimmer skeleton-line long"></div>
+          <div class="skeleton-shimmer skeleton-line medium"></div>
+          <div class="skeleton-shimmer skeleton-line short"></div>
+        </article>
+        <article class="skeleton-card">
+          <div class="skeleton-shimmer skeleton-poster"></div>
+          <div class="skeleton-shimmer skeleton-line short"></div>
+          <div class="skeleton-shimmer skeleton-line long"></div>
+          <div class="skeleton-shimmer skeleton-line medium"></div>
+          <div class="skeleton-shimmer skeleton-line short"></div>
+        </article>
+        <article class="skeleton-card">
+          <div class="skeleton-shimmer skeleton-poster"></div>
+          <div class="skeleton-shimmer skeleton-line short"></div>
+          <div class="skeleton-shimmer skeleton-line long"></div>
+          <div class="skeleton-shimmer skeleton-line medium"></div>
+          <div class="skeleton-shimmer skeleton-line short"></div>
+        </article>
+      </div>
+    </div>
+  </div>
+</main>
 <footer>Eventually. · University events across Malaysia</footer>
 </div>
 </div>
