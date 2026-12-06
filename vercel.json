@@ -1,0 +1,8 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "app.py": {
+      "includeFiles": "{eventually/templates/**,eventually/static/**,eventually/resources/catalog.json,eventually/supabase_extensions.sql}"
+    }
+  }
+}
