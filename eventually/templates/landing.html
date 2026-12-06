@@ -261,11 +261,11 @@ small,.note{font-size:.86rem}
   gap:8px}
 .map-head .icon{color:var(--mint)}
 .map-body{display:grid;
-  grid-template-columns:minmax(0,1fr) 230px;
-  min-height:330px}
+  grid-template-columns:minmax(0,1fr);
+  min-height:560px}
 .map-stage{position:relative;
   overflow:hidden;
-  min-height:330px;
+  min-height:560px;
   background:#101e32}
 .map-stage canvas{width:100%;
   height:100%;
@@ -312,22 +312,76 @@ small,.note{font-size:.86rem}
   padding:3px 5px;
   border-radius:3px;
   pointer-events:none}
-.campus-panel{border-left:1px solid var(--line);
-  padding:14px;
+/* CAMPUS HOVER POPUP: floating event preview shown when hovering/focusing a university pin. */
+.campus-tip{position:absolute;
+  z-index:5;
+  left:0;
+  top:0;
+  width:min(280px,calc(100% - 16px));
+  background:var(--panel);
+  border:1px solid var(--tip-border,#495473);
+  border-radius:12px;
+  padding:12px;
+  display:grid;
+  gap:9px;
+  box-shadow:0 10px 28px #060a169c;
+  pointer-events:auto}
+.campus-tip[hidden]{display:none}
+.campus-tip::after{content:"";
+  position:absolute;
+  left:-6px;
+  top:var(--arrow-y,50%);
+  width:10px;
+  height:10px;
+  background:var(--panel);
+  border-left:1px solid var(--tip-border,#495473);
+  border-bottom:1px solid var(--tip-border,#495473);
+  transform:translateY(-50%) rotate(45deg)}
+.campus-tip.tip-left::after{left:auto;
+  right:-6px;
+  border-left:0;
+  border-bottom:1px solid var(--tip-border,#495473);
+  border-right:1px solid var(--tip-border,#495473)}
+.campus-tip.tip-stack::after{display:none}
+.campus-tip .tip-head{display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:8px}
+.campus-tip .tip-head strong{font-size:.95rem;
+  line-height:1.25}
+.campus-tip .tip-head small{color:var(--muted);
+  font-size:.72rem;
+  white-space:nowrap}
+.tip-stage{display:flex;
+  align-items:center;
+  gap:6px}
+.tip-stage .poster{flex:1;
+  height:120px;
   min-width:0}
-.campus-panel h3{margin-top:7px}
-.campus-panel label{display:grid;
-  gap:5px;
-  margin:10px 0;
-  font-size:.82rem;
-  color:var(--muted)}
-.campus-panel select{width:100%;
-  font-size:.85rem}
-.campus-events{display:grid;
-  gap:6px;
-  margin-top:8px}
-.campus-events button{text-align:left;
-  justify-content:flex-start}
+.tip-stage .poster strong{font-size:1.15rem;
+  max-width:200px}
+.tip-arrow{width:26px;
+  height:26px;
+  min-height:26px;
+  padding:0;
+  border-radius:50%;
+  border:1px solid var(--muted);
+  background:var(--panel);
+  font-size:1rem;
+  line-height:1;
+  flex:none;
+  color:var(--accent)}
+.tip-arrow:hover{background:#2a2944}
+.tip-info{display:grid;
+  gap:3px}
+.tip-info strong{font-size:.9rem}
+.tip-info small{color:var(--muted);
+  font-size:.78rem}
+.tip-register{font-size:.82rem;
+  font-weight:700;
+  color:var(--accent)}
+.tip-register:hover{text-decoration:underline}
+.campus-tip .empty-tip{color:var(--muted)}
 .cards{display:grid;
   grid-template-columns:repeat(3,minmax(0,1fr));
   gap:14px}
@@ -431,7 +485,6 @@ dialog::backdrop{background:#070910ba}
 .mobile-menu{display:none}
 
 @media(max-width:1150px){.layout{grid-template-columns:185px minmax(0,1fr)}
-.map-body{grid-template-columns:minmax(0,1fr) 190px}
 .nav-link{font-size:.84rem}
 }
 
@@ -450,7 +503,6 @@ dialog::backdrop{background:#070910ba}
 .nav-link{white-space:nowrap;
   min-height:37px}
 .topbar{min-height:54px}
-.map-body{grid-template-columns:minmax(0,1fr) 180px}
 .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 
@@ -458,9 +510,7 @@ dialog::backdrop{background:#070910ba}
 .countbox{display:inline-block;
   margin-top:10px}
 .map-body{display:block}
-.map-stage{min-height:260px}
-.campus-panel{border-left:0;
-  border-top:1px solid var(--line)}
+.map-stage{min-height:420px}
 .map-head{align-items:flex-start;
   flex-wrap:wrap}
 .cards,.fields,.two{grid-template-columns:1fr}
@@ -682,7 +732,9 @@ progress{accent-color:var(--mint);
   --mint:#09675e;
   --purple:#5442ab}
 
-[data-theme=light] :is(.sidebar,.topbar,.campus-panel,.card,.map-head,.card-body,.calendar-grid,.day,dialog,.toolbar,.countbox,.btn:not(.primary):not([class*="phase-"]),.tag,.search,input,select,textarea,.map-shell,.nav-link.active,.nav-link:hover){background:var(--panel);
+[data-theme=light] .campus-tip{--tip-border:var(--line);box-shadow:0 10px 28px #1b284a38}
+[data-theme=light] .tip-arrow:hover{background:#eceaff}
+[data-theme=light] :is(.sidebar,.topbar,.campus-tip,.card,.map-head,.card-body,.calendar-grid,.day,dialog,.toolbar,.countbox,.btn:not(.primary):not([class*="phase-"]),.tag,.search,input,select,textarea,.map-shell,.nav-link.active,.nav-link:hover){background:var(--panel);
   color:var(--text);
   border-color:var(--line)}
 [data-theme=light] :is(h1,h2,h3,.nav-link,.brand,.breadcrumbs strong,.intro p,.section-title small,.field,.sidebar small){color:var(--text)}
@@ -741,12 +793,6 @@ body,main,.panel{background:white!important;
       <canvas tabindex="0" aria-label="Perspective campus map. Use arrow keys to pan or use Campus list."></canvas>
       <div class="pins"></div><div class="map-controls"></div><span class="map-credit">Made with Natural Earth</span>
     </div>
-    <div class="campus-panel">
-      <span class="tag" data-state></span><h3 data-campus-name></h3>
-      <label>Campus<select id="campus-choice"></select></label>
-      <label>Show events<select id="campus-period"></select></label>
-      <div class="campus-events"></div>
-    </div>
   </div>
 </section>
 <!-- EVENT DIRECTORY -->
@@ -795,11 +841,6 @@ function eventCard(event) {
 }
 function discover(){
   const filtered=live().filter(event=>matches(event,filters)).sort(byDate);
-  const selected=campus(campusCode);
-  const day=filters.when||today;
-  const areaEvents=live().filter(event=>event.university===campusCode
-    &&matches(event,{...filters,when:campusPeriod==='Upcoming'?filters.when:''})
-    &&(campusPeriod==='Upcoming'||(campusPeriod==='Selected day'?event.date===day:event.date>=day&&event.date<=offset(day,6)))).sort(byDate);
   const mapButtons=[['+','zoom-in','Zoom in'],['−','zoom-out','Zoom out'],['⟳','rotate','Rotate map'],['◒','tilt','Tilt map'],['⌂','reset','Reset map']].map(([label,id,title])=>'<button class="btn compact" type="button" data-map="'+id+'" aria-label="'+title+'" title="'+title+'">'+label+'</button>').join('');
   main.replaceChildren(document.querySelector('#discover-layout').content.cloneNode(true));
   main.querySelector('[data-campus-count]').textContent=campuses.length;
@@ -807,13 +848,6 @@ function discover(){
   main.querySelector('[data-pin-icon]').innerHTML = icon('pin');
   main.querySelector('#event-search').value = filters.search;
   main.querySelector('[data-action="map-mode"]').textContent = listMode ? 'Show 3D map' : 'Campus list';
-  main.querySelector('[data-state]').textContent = selected[2];
-  main.querySelector('[data-campus-name]').textContent = selected[1];
-  main.querySelector('#campus-choice').innerHTML = opts(nations,campusCode);
-  main.querySelector('#campus-period').innerHTML = opts(['Upcoming','Selected day','Selected week'],campusPeriod);
-  main.querySelector('.campus-events').innerHTML = areaEvents.length
-    ? areaEvents.slice(0,4).map(e => button(esc(e.title),'details',e.id,'compact')).join('')
-    : '<small>No matching campus events.</small>';
   main.querySelector('[data-event-count]').textContent = filtered.length + (filtered.length === 1 ? ' event' : ' events');
   const grid = main.querySelector('[data-event-cards]');
   if (filtered.length) filtered.forEach(event => grid.append(eventCard(event)));
@@ -831,7 +865,7 @@ function discover(){
   installCampusPreview(campusCode);
   if(!listMode){
     const counts=Object.fromEntries(campuses.map(([code])=>[code,filtered.filter(event=>event.university===code).length]));
-    mapCleanup=mountCampusMap(main.querySelector('.map-stage'),campusCode,counts,code=>{campusCode=code;render();main.querySelector('#campus-choice')?.focus();});
+    mapCleanup=mountCampusMap(main.querySelector('.map-stage'),campusCode,counts,code=>{campusCode=code;main.querySelectorAll('.pins .pin').forEach(pin=>{const on=pin.dataset.campus===code;pin.classList.toggle('selected',on);pin.setAttribute('aria-pressed',String(on));});});
   }
 }
 
@@ -840,17 +874,79 @@ function showFilters(){
  showDialog('Discover filters',actionForm('filters',field('State','<select name="state">'+opts([['','All states'],...states],filters.state)+'</select>')+field('University','<select name="university">'+opts([['','All universities'],...univs.map(c=>[c[0],c[1]])],filters.university)+'</select>')+field('Category','<select name="category">'+opts([['','All categories'],...categories],filters.category)+'</select>')+field('Event date',input('when',filters.when,'type="date"'))+button('Cancel','close')+button('Clear filters','clear'),'Apply'));
 }
 function installCampusPreview(initial){
-  const panel=document.createElement('section');
-  panel.className='panel stack campus-preview';
-  main.querySelector('.campus-panel').append(panel);
-  function show(code,index=0){
-    const events=live().filter(e=>e.university===code&&matches(e,filters)).sort(byDate);
-    const e=events[index];panel.innerHTML='<small>'+esc(campus(code)[1])+' · Gateway photo unavailable</small>'+(e?'<a class="poster" style="--poster:'+colors[e.category]+'" href="?event='+encodeURIComponent(e.id)+'#event"><strong>'+esc(e.title)+'</strong></a><div class="row"><small>'+dateText(e.date)+'</small>'+(events.length>1?'<button class="btn compact">Next poster</button>':'')+'</div>':empty('No upcoming events.'));
-    const next=panel.querySelector('button');if(next)next.onclick=()=>show(code,(index+1)%events.length);
-  }
-  show(initial);
   const shell=main.querySelector('.map-shell');
-  for(const type of ['pointerover','focusin'])shell.addEventListener(type,ev=>{const pin=ev.target.closest('[data-campus],[data-action="campus"]');if(pin)show(pin.dataset.campus||pin.dataset.id);});
+  const stage=main.querySelector('.map-stage')||shell;
+  const tip=document.createElement('div');
+  tip.className='campus-tip';
+  tip.hidden=true;
+  stage.append(tip);
+  let timer=null,current=null,hideTimer=null;
+  const stopTimer=()=>{if(timer){clearInterval(timer);timer=null;}};
+  // Events for a campus, using the same filters that decide the numbers shown on the map pins.
+  const eventsFor=code=>live().filter(e=>e.university===code&&matches(e,filters)).sort(byDate);
+  // Put the popup beside the pin, kept inside the map; the little arrow still points at the pin.
+  function place(){
+    if(!current)return;
+    const w=tip.offsetWidth,h=tip.offsetHeight,sw=stage.clientWidth,sh=stage.clientHeight;
+    const [ax,ay]=current.anchor,gap=26;
+    const fitsRight=ax+gap+w+8<=sw,fitsLeft=ax-gap-w>=8,stacked=!fitsRight&&!fitsLeft;
+    const x=Math.max(8,Math.min(sw-w-8,fitsRight?ax+gap:fitsLeft?ax-gap-w:ax-w/2));
+    const y=Math.max(8,Math.min(sh-h-8,ay-h/2));
+    tip.classList.toggle('tip-left',!fitsRight&&fitsLeft);
+    tip.classList.toggle('tip-stack',stacked);
+    tip.style.left=x+'px';
+    tip.style.top=y+'px';
+    tip.style.setProperty('--arrow-y',Math.max(14,Math.min(h-14,ay-y))+'px');
+  }
+  function render(){
+    const {code,index}=current,events=eventsFor(code),e=events[index];
+    tip.innerHTML='<div class="tip-head"><strong>'+esc(campus(code)[1])+'</strong><small>'+(e?(index+1)+' / '+events.length+' upcoming '+(events.length===1?'event':'events'):'0 upcoming events')+'</small></div>'
+      +(e?'<div class="tip-stage">'+(events.length>1?'<button type="button" class="tip-arrow" data-tip-dir="-1" aria-label="Previous event">‹</button>':'')
+        +'<a class="poster" style="--poster:'+colors[e.category]+'" href="?event='+encodeURIComponent(e.id)+'#event"><strong>'+esc(e.title)+'</strong></a>'
+        +(events.length>1?'<button type="button" class="tip-arrow" data-tip-dir="1" aria-label="Next event">›</button>':'')+'</div>'
+        +'<div class="tip-info"><strong>'+esc(e.title)+'</strong><small>'+dateText(e.date)+' · '+esc(e.time)+' MYT</small><small>'+esc(e.venue)+' · '+esc(campus(code)[2])+'</small><a class="tip-register" href="?event='+encodeURIComponent(e.id)+'#event">Register ›</a></div>'
+        :'<small class="empty-tip">No upcoming events.</small>');
+    tip.querySelectorAll('[data-tip-dir]').forEach(btn=>btn.onclick=()=>{keep();step(Number(btn.dataset.tipDir));});
+    place();
+  }
+  function step(dir){
+    if(!current)return;
+    const count=eventsFor(current.code).length;
+    if(count<2)return;
+    current.index=(current.index+dir+count)%count;
+    render();
+  }
+  function show(code,anchor){
+    stopTimer();
+    current={code,anchor,index:0};
+    tip.hidden=false;
+    render();
+    // Slowly cycle through a campus's events while the popup stays open.
+    timer=setInterval(()=>{if(!tip.isConnected){stopTimer();return;}step(1);},3500);
+  }
+  const keep=()=>clearTimeout(hideTimer);
+  const hideNow=()=>{clearTimeout(hideTimer);tip.hidden=true;stopTimer();current=null;};
+  const hide=()=>{clearTimeout(hideTimer);hideTimer=setTimeout(hideNow,150);};
+  for(const type of ['pointerover','focusin'])shell.addEventListener(type,ev=>{
+    const pin=ev.target.closest('[data-campus],[data-action="campus"],.campus-tip');
+    if(!pin)return;
+    keep();
+    if(pin.classList.contains('campus-tip'))return;
+    const code=pin.dataset.campus||pin.dataset.id;
+    const mapPin=code&&stage.querySelector('.pins [data-campus="'+code+'"]');
+    if(!mapPin)return;
+    if(current&&current.code===code&&!tip.hidden)return;
+    mapPin.removeAttribute('title');
+    show(code,[mapPin.offsetLeft,mapPin.offsetTop]);
+  });
+  for(const type of ['pointerout','focusout'])shell.addEventListener(type,ev=>{
+    const from=ev.target.closest&&ev.target.closest('[data-campus],.campus-tip');
+    const next=ev.relatedTarget&&shell.contains(ev.relatedTarget)?ev.relatedTarget.closest('[data-campus],[data-action="campus"],.campus-tip'):null;
+    if(from&&!next)hide();
+  });
+  // Dragging or zooming the map moves the pins, so close the popup instead of leaving it behind.
+  for(const type of ['pointerdown','wheel'])shell.addEventListener(type,ev=>{if(!ev.target.closest('.campus-tip,[data-campus]'))hideNow();},{passive:true});
+  shell.addEventListener('keydown',ev=>{if(ev.key==='Escape')hideNow();});
 }
 
 </script>
