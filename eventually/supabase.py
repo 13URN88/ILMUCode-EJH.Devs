@@ -23,10 +23,12 @@ class Supabase:
 
     def _request(self, path, method="GET", *, params=None, body=None, headers=None,
                  token=None, raw=False, content=None):
-        request_headers = {
-            "apikey": self.key,
-            "Authorization": "Bearer " + (token or self.access_token or self.key),
-        }
+        request_headers = {"apikey": self.key}
+        bearer_token = token or self.access_token
+        if not bearer_token and not self.key.startswith("sb_publishable_"):
+            bearer_token = self.key
+        if bearer_token:
+            request_headers["Authorization"] = "Bearer " + bearer_token
         if headers:
             request_headers.update(headers)
         try:
