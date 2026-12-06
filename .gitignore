@@ -31,6 +31,7 @@ dist/
 *.egg-info/
 .coverage
 htmlcov/
+resources/
 
 # Local runtime data
 var/
