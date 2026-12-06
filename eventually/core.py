@@ -76,6 +76,9 @@ class Database:
                         if statement.strip():
                             db.execute(statement)
                     db.execute("PRAGMA user_version=1")
+                if db.execute("PRAGMA user_version").fetchone()[0] == 1:
+                    db.execute("ALTER TABLE event_participation ADD COLUMN registered_at TEXT")
+                    db.execute("PRAGMA user_version=2")
 
 
 class Service:

@@ -1,12 +1,13 @@
 """Regression checks using independent authenticated clients and a temporary database."""
 import tempfile
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timedelta
 from fastapi.testclient import TestClient
 
 from eventually.api import create_app
 from eventually.auth import Accounts
-from eventually.core import Database, MYT
+from eventually.core import Database, MYT, utc
 
 
 class WorkflowTests(unittest.TestCase):
@@ -55,6 +56,17 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(c.post("/logout",headers=self.origin,follow_redirects=False).status_code,303)
         self.assertEqual(c.get("/api/state").status_code,401)
 
+    def test_student_can_replace_own_profile_photo_without_editing_details(self):
+        original = self.state("student")["me"]
+        first = self.upload("student", "avatar", "image/png")
+        second = self.upload("student", "avatar", "image/jpeg")
+        self.act("student", "profile-photo", avatar_url=first)
+        self.act("student", "profile-photo", avatar_url=second)
+        self.assertEqual(self.state("student")["me"], dict(original, avatar_url=second))
+        host_id = self.state("host")["me"]["id"]
+        self.act("student", "profile-photo", 403, id=host_id, avatar_url=first)
+        self.act("host", "profile-photo", 400, avatar_url=second)
+
     def test_teams_profiles_and_messaging(self):
         user = self.state("student")["me"]["id"]
         host = self.state("host")["me"]["id"]
@@ -91,8 +103,18 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn(event,[e["id"] for e in self.state("student")["events"]])
         self.assertEqual(self.clients["student"].get("/api/file/"+paper).status_code,403)
         self.assertEqual(self.clients["admin"].get("/api/file/"+paper).content,b"test file")
+        self.act("admin", "decision", 400, id=event, status="Rejected")
+        self.act("student", "decision", 403, id=event, status="Published")
         self.act("admin","decision",id=event,status="Published")
-        self.act("student","track",id=event)
+        earlier = datetime.now(MYT) - timedelta(days=2)
+        with patch("eventually.services.events.utc", return_value=utc(earlier)), \
+             patch("eventually.services.events.date") as event_date:
+            event_date.fromisoformat.return_value = earlier.date() + timedelta(days=1)
+            with patch("eventually.services.events.datetime") as event_datetime:
+                event_datetime.now.return_value = earlier
+                self.act("student", "register", id=event)
+        self.assertTrue(self.state("host")["participation"][0]["registered_at"])
+        self.assertEqual(self.state("admin")["participation"], [])
         self.act("student","attendance",id=event,status="Attended")
         self.act("student","achievement",400,id=event,result="Finalist",certificate="")
         cert = self.upload("student","certificate","application/pdf")
@@ -100,9 +122,16 @@ class WorkflowTests(unittest.TestCase):
         part = self.state("host")["participation"][0]
         self.assertEqual(part["verification_status"],"pending")
         self.assertEqual(self.clients["host"].get("/api/file/"+cert).status_code,200)
-        self.act("host","validate",id=part["id"],status="verified")
+        self.act("host", "validate", 403, id=part["id"], event_id="another-event",
+                 status="verified", result="Winner")
+        self.act("student", "validate", 403, id=part["id"], event_id=event,
+                 status="verified", result="Winner")
+        self.act("host", "validate", id=part["id"], event_id=event,
+                 status="verified", result="Finalist")
         self.assertEqual(self.state("student")["participation"][0]["verification_status"],"verified")
-        self.act("student","untrack",id=event)
+        self.act("student","achievement",403,id=event,result="Winner",certificate=cert)
+        self.act("student","untrack",403,id=event)
+        self.assertEqual(self.state("student")["participation"][0]["result"], "Finalist")
         self.act("admin","delete-event",id=event)
         self.assertNotIn(event,[e["id"] for e in self.state("student")["events"]])
 

@@ -31,7 +31,7 @@ class Accounts:
         require(not self.db.execute("SELECT 1 FROM users WHERE usertag=?", (tag,)).fetchone(),
                 "That usertag is already in use.")
         uid, salt = identifier(), secrets.token_bytes(16)
-        self.db.execute("INSERT INTO users(id,email,usertag,name,role) VALUES(?,?,?,?,?)",
+        self.db.execute("INSERT INTO users(id,email,usertag,name,role,theme) VALUES(?,?,?,?,?,'light')",
                         (uid, email, tag, name, role))
         self.db.execute("INSERT INTO credentials VALUES(?,?,?)", (uid, salt, self._derive(password, salt)))
 

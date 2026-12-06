@@ -54,6 +54,12 @@ class Teams(Service):
 
 
 class Profiles(Service):
+    def change_photo(self, b):
+        require(not b.get("id") or b["id"] == self.actor.id, "Access denied.", 403)
+        avatar = b.get("avatar_url")
+        self.owned_file(avatar, "avatar")
+        self.db.execute("UPDATE users SET avatar_url=? WHERE id=?", (avatar, self.actor.id))
+
     def edit(self, b):
         target = b.get("id") or self.actor.id
         require(target == self.actor.id or self.actor.admin, "Access denied.", 403)

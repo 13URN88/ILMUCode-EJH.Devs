@@ -14,7 +14,7 @@ class Dashboard(Service):
                        starts=e["starts"],ends=e["ends"],formUrl=e["registration_url"]) for e in records]
         owned = {e["id"] for e in events if e["owner"] == uid}
         participation = self.rows("SELECT p.* FROM event_participation p JOIN events e ON e.id=p.event_id "
-                                  "WHERE e.deleted_at IS NULL AND (p.user_id=? OR (e.created_by=? AND p.result!='') "
+                                  "WHERE e.deleted_at IS NULL AND e.status='Published' AND (p.user_id=? OR (e.created_by=? AND (p.result!='' OR p.registered_at IS NOT NULL)) "
                                   "OR p.verification_status='verified')",uid,uid)
         for i,record in enumerate(participation):
             if record["user_id"] != uid and record["event_id"] not in owned:

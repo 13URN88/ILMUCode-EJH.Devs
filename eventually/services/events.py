@@ -38,7 +38,7 @@ class Events(Service):
         data["history"] = [*previous.get("history",[]), {"action":"Updated" if old else "Submitted","at":utc()}]
         event_id = old["id"] if old else identifier()
         owner = old["created_by"] if old else self.actor.id
-        status = old["status"] if old and self.actor.admin else "Submitted"
+        status = (old["status"] if old else "Published") if self.actor.admin else "Submitted"
         self.db.execute(
             "INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,NULL) ON CONFLICT(id) DO UPDATE SET "
             "status=excluded.status,university=excluded.university,state=excluded.state,starts=excluded.starts,"
@@ -53,7 +53,10 @@ class Events(Service):
         require(event["status"] in {"Submitted","Needs amendments"} and
                 b["status"] in {"Published","Rejected","Needs amendments"}, "Invalid review.")
         data = json.loads(event["data"])
-        data["history"].append({"action":b["status"],"at":utc(),"reason":b.get("reason","")[:400]})
+        reason = b.get("reason","").strip()[:400]
+        require(b["status"] != "Rejected" or reason, "Enter a reason for declining.")
+        data.setdefault("history", []).append({"action": b["status"], "at": utc(),
+                                              "reason": reason, "reviewer_id": self.actor.id})
         self.db.execute("UPDATE events SET status=?,data=? WHERE id=?", (b["status"],json.dumps(data),b["id"]))
         if event["created_by"]:
             self.note(event["created_by"], f"{data['title']} · {b['status']}")
@@ -71,18 +74,34 @@ class Participation(Service):
         self.db.execute("INSERT OR IGNORE INTO event_participation(id,user_id,event_id) VALUES(?,?,?)",
                         (identifier(),self.actor.id,event["id"]))
 
+    def register(self, b):
+        event = self.event(b["id"])
+        event_data = json.loads(event["data"])
+        require(event["status"] == "Published" and event["starts"] > utc()
+                and date.fromisoformat(event_data["deadline"]) >= datetime.now(MYT).date(),
+                "Registration is closed.")
+        require(event["registration_url"], "External registration is unavailable.")
+        self.track(b)
+        self.db.execute("UPDATE event_participation SET registered_at=COALESCE(registered_at,?) "
+                        "WHERE user_id=? AND event_id=?", (utc(), self.actor.id, event["id"]))
+
     def untrack(self, b):
+        verified = self.one("SELECT id FROM event_participation WHERE user_id=? AND event_id=? "
+                            "AND verification_status='verified'", self.actor.id, b["id"])
+        require(not verified, "Verified achievements cannot be removed by participants.", 403)
         self.db.execute("DELETE FROM event_participation WHERE user_id=? AND event_id=?", (self.actor.id,b["id"]))
 
     def record(self, b):
         event = self.event(b["id"])
         require(event["starts"] <= utc(),"This event has not started.")
-        part = self.one("SELECT id FROM event_participation WHERE user_id=? AND event_id=?", self.actor.id,b["id"])
+        part = self.one("SELECT id, verification_status FROM event_participation WHERE user_id=? AND event_id=?", self.actor.id,b["id"])
         require(part,"Save the event first.")
         if b["op"] == "attendance":
             require(b["status"] in {"Attended","Not attended"},"Invalid attendance.")
             self.db.execute("UPDATE event_participation SET attendance_status=? WHERE id=?", (b["status"],part["id"]))
             return
+        require(part["verification_status"] != "verified",
+                "Verified achievements cannot be replaced by participants.", 403)
         owner = event["created_by"]
         require(owner and owner != self.actor.id, "An independent event organiser must verify the achievement.")
         result = b["result"].strip()[:200]
@@ -96,9 +115,20 @@ class Participation(Service):
         part = self.one("SELECT * FROM event_participation WHERE id=?",b["id"])
         require(part,"Entry unavailable.",404)
         event = self.event(part["event_id"])
-        require(event["created_by"] == self.actor.id and part["user_id"] != self.actor.id and
-                part["verification_status"] == "pending","Review unavailable.",403)
-        require(b["status"] in {"verified","rejected"},"Invalid decision.")
-        self.db.execute("UPDATE event_participation SET verification_status=?,verified_by=?,verified_at=?,reason=? "
-                        "WHERE id=?", (b["status"],self.actor.id,utc(),b.get("reason","")[:400],b["id"]))
-        self.note(part["user_id"], f"Achievement {b['status']} · {part['result']}")
+        require(event["created_by"] == self.actor.id and part["user_id"] != self.actor.id
+                and ("event_id" not in b or b["event_id"] == part["event_id"])
+                and event["status"] == "Published" and event["ends"] <= utc(),
+                "Review unavailable.", 403)
+        status = b["status"]
+        require(status in {"verified", "rejected"}, "Invalid decision.")
+        result = b.get("result", "").strip()
+        if result:
+            require(status == "verified" and part["registered_at"]
+                    and result in {"Participation", "Finalist", "Winner"}, "Invalid achievement.")
+        else:
+            require(part["verification_status"] == "pending", "Review unavailable.", 403)
+            result = part["result"]
+        self.db.execute("UPDATE event_participation SET result=?,verification_status=?,verified_by=?,"
+                        "verified_at=?,reason=? WHERE id=?",
+                        (result, status, self.actor.id, utc(), b.get("reason", "")[:400], b["id"]))
+        self.note(part["user_id"], f"Achievement {status} · {result}")
