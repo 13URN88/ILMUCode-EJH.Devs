@@ -19,7 +19,7 @@ const main=document.querySelector('main'),dialog=document.querySelector('dialog'
 const route=()=>location.hash.slice(1)||'discover';
 const eventById=id=>state.events.find(event=>event.id===id);
 const published=()=>state.events.filter(event=>event.status==='Published');
-const live=()=>published().filter(event=>(!event.ends||Date.parse(event.ends)>Date.now()));
+const live=()=>published().filter(event=>event.ends&&Date.parse(event.ends)>Date.now());
 const byDate=(a,b)=>a.date.localeCompare(b.date)||a.time.localeCompare(b.time);
 const available=event=>Math.max(0,event.capacity-event.occupied);
 const timestamp=()=>new Date().toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur'});

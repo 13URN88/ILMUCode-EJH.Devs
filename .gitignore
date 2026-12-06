@@ -18,6 +18,7 @@ env/
 ENV/
 
 # Local editor and operating system files
+.vercel/
 .vscode/
 .idea/
 *.swp
