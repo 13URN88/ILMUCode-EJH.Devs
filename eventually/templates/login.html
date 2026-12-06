@@ -1,10 +1,45 @@
-<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sign in · Eventually.</title><style>
-:root{color-scheme:dark;font:16px system-ui;background:#101420;color:#f2f3fb}
-body{min-height:96vh;display:grid;place-items:center;margin:0}main{width:min(85vw,355px);padding:2rem;background:#181e2e;border:1px solid #35405b;border-radius:16px}
-label{display:grid;gap:.4rem;margin:1rem 0}input,button{font:inherit;padding:.7rem;border-radius:7px;border:1px solid #455171}button{background:#ab9bff;color:#111727;cursor:pointer}.blue{color:#73adff}p[role=alert]{color:#ffa3ad}
-</style></head><body><main><strong><span class="blue">Event</span>ually.</strong><h1>Sign in</h1>
-<form method="post"><label>Usertag<input name="usertag" autocomplete="username" required autofocus></label>
-<label>Password<input type="password" name="password" autocomplete="current-password" required></label>
-<p role="alert"><!-- error --></p><button>Sign in</button></form></main></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign in · Eventually.</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui;background:#101420;color:#f2f3fb}*{box-sizing:border-box}
+body{min-height:100vh;display:grid;place-items:center;margin:0;padding:1.25rem}
+main{width:min(100%,390px);padding:2rem;background:#181e2e;border:1px solid #35405b;border-radius:16px}
+h1{font-size:1.7rem;margin:1rem 0 .4rem}.muted{color:#abb5cc;line-height:1.5}
+label{display:grid;gap:.4rem;margin:1rem 0}input,button{font:inherit;padding:.72rem;border-radius:8px;border:1px solid #455171}
+input{background:#101420;color:inherit}button{width:100%;background:#ab9bff;color:#111727;cursor:pointer;font-weight:700}
+.brand{font-weight:800}.blue{color:#73adff}.form{display:none}.form.active{display:block}
+.switch{margin:1rem 0 .6rem;color:#abb5cc;font-size:.9rem}.switch a{color:#b6a7ff;font-weight:700;text-decoration:underline}
+p[role=alert]{color:#ffa3ad;min-height:1.4rem;margin:.7rem 0}
+</style>
+</head>
+<body><main>
+<strong class="brand"><span class="blue">Event</span>ually.</strong>
+<h1>Welcome back</h1><p class="muted">Sign in to explore campus events and connect with a team.</p>
+<form id="signin" class="form active" method="post" action="/login">
+<label>Email<input name="email" type="email" autocomplete="username" required autofocus></label>
+<label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+<p class="switch">New here? <a href="#signup" data-tab="signup">Create an account</a></p>
+<p role="alert"><!-- signin-error --></p><button type="submit">Sign in</button>
+</form>
+<form id="signup" class="form" method="post" action="/signup">
+<label>Display name<input name="name" autocomplete="name" maxlength="90" required></label>
+<label>Email<input name="email" type="email" autocomplete="email" required></label>
+<label>Password<input name="password" type="password" autocomplete="new-password" minlength="10" required></label>
+<p class="switch">Already have an account? <a href="#signin" data-tab="signin">Sign in</a></p>
+<p class="muted">Use at least 10 characters. If email confirmation is enabled, check your inbox before signing in.</p>
+<p role="alert"><!-- signup-error --></p><button type="submit">Create account</button>
+</form>
+</main>
+<script>
+function setMode(mode){
+  document.querySelectorAll('.form').forEach(form=>form.classList.toggle('active',form.id===mode));
+  document.querySelector('h1').textContent=mode==='signup'?'Create your account':'Welcome back';
+  document.querySelector('main>.muted').textContent=mode==='signup'?'Create an account to explore campus events and connect with a team.':'Sign in to explore campus events and connect with a team.';
+}
+setMode(document.querySelector('.form.active').id);
+document.querySelectorAll('[data-tab]').forEach(link=>link.addEventListener('click',event=>{event.preventDefault();setMode(link.dataset.tab)}));
+</script>
+</body></html>

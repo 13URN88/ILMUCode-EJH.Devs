@@ -17,9 +17,20 @@ venv/
 env/
 ENV/
 
+# Local editor and operating system files
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
 # Build and test artifacts
 build/
 dist/
 *.egg-info/
 .coverage
 htmlcov/
+
+# Local runtime data
+var/
+*.sqlite3
