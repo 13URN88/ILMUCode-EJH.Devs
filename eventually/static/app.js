@@ -56,7 +56,7 @@ function calendarPage(){
     const events=items.filter(event=>event.date===date);
     const pastDay=date<today||(events.length>0&&events.every(event=>phase(event)==='past'));
     return '<div class="day'+(pastDay?' past-day':'')+'"><small>'+(total===42?Number(date.slice(-2)):dateText(date))+'</small>'
-      +events.map(event=>button(esc(event.title)+'<small class="calendar-event-time">'+esc(timeRange(event))+'</small>','details',event.id,'compact phase-'+phase(event),'aria-label="'+esc(event.title+', '+timeRange(event)+', '+phase(event))+'"')).join('')
+      +events.map(event=>button(esc(event.title),'details',event.id,'compact phase-'+phase(event),'aria-label="'+esc(event.title)+'"')).join('')
       +'</div>';
   }).join('');
   main.innerHTML=pageTitle('Event calendar','See approved campus events by date.')

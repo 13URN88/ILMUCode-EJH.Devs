@@ -572,6 +572,7 @@ small,.note{font-size:.86rem}
   border-radius:6px;
   padding:6px;
   overflow-wrap:anywhere}
+.day.past-day{background:#111724;filter:brightness(.68);border:1px solid #252c3d}
 .day a,.day button{margin-top:4px;
   width:100%;
   text-align:left}
@@ -1105,6 +1106,7 @@ dialog::backdrop{background:#070910ba}
 [data-theme=light] .nav-link.active{box-shadow:inset 3px 0 var(--accent)}
 [data-theme=light] .btn.primary{background:#3e4f9f;
   color:white}
+[data-theme=light] .day.past-day{background:#dfe3ec;filter:brightness(.86)}
 
       @media print {
         .sidebar,
@@ -1263,35 +1265,6 @@ dialog::backdrop{background:#070910ba}
         <footer>Eventually. · University events across Malaysia</footer>
       </div>
     </div>
-  </div>
-</section>
-<!-- EVENT DIRECTORY -->
-<div class="section-title"><h2>Upcoming and ongoing</h2><small data-event-count></small></div>
-<div class="cards" data-event-cards></div>
-</template>
-<template id="event-card">
-  <article class="card">
-    <div class="poster"><strong data-title></strong></div>
-    <div class="card-body">
-      <div class="row"><span class="tag" data-category></span><span data-status></span></div>
-      <h3 data-title></h3><small data-location></small><small data-date></small>
-      <div class="actions" data-link></div>
-    </div>
-  </article>
-</template>
-<a class="skip" href="#main">Skip to content</a>
-<div class="layout">
-<aside class="sidebar">
-<a class="brand" href="#discover"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span><b class="event-blue">Event</b>ually.</span></a>
-<div class="side-body" id="navigation"></div>
-<div class="side-foot"><span class="demo-dot"></span> Campus events</div>
-</aside>
-<div class="workspace">
-<header class="topbar"><button class="btn compact" data-action="drawer" aria-label="Toggle navigation" aria-expanded="true">☰</button><div class="breadcrumbs"><span><b class="event-blue">Event</b>ually.</span><span aria-hidden="true">/</span><strong id="crumb">Discover</strong></div><div id="account"></div></header>
-<main id="main" tabindex="-1"><div class="skeleton" role="status" aria-label="Loading events"></div></main>
-<footer>Eventually. · University events across Malaysia</footer>
-</div>
-</div>
 <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
 <div id="toast" role="status" aria-live="polite"></div>
 <!-- DISCOVER COMPONENTS: cards, map panel, filters and campus hover presentation. -->
@@ -1311,7 +1284,7 @@ function eventCard(event) {
 }
 function discover(){
   const filtered=live().filter(event=>matches(event,filters)).sort(byDate);
-  const mapButtons=[['+','zoom-in','Zoom in'],['−','zoom-out','Zoom out'],['⟳','rotate','Rotate map'],['◒','tilt','Tilt map'],['⌂','reset','Reset map']].map(([label,id,title])=>'<button class="btn compact" type="button" data-map="'+id+'" aria-label="'+title+'" title="'+title+'">'+label+'</button>').join('');
+  const mapButtons=[['+','zoom-in','Zoom in'],['−','zoom-out','Zoom out'],['⌂','reset','Reset map']].map(([label,id,title])=>'<button class="btn compact" type="button" data-map="'+id+'" aria-label="'+title+'" title="'+title+'">'+label+'</button>').join('');
   main.replaceChildren(document.querySelector('#discover-layout').content.cloneNode(true));
   main.querySelector('[data-campus-count]').textContent=campuses.length;
   main.querySelector('[data-search-icon]').innerHTML = icon('search');
