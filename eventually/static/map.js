@@ -83,8 +83,6 @@ function mountCampusMap(stage, selected, counts, onSelect) {
   function zoom(factor){view.zoom=Math.max(.75,Math.min(5,view.zoom*factor));draw();}
   const controls={
     'zoom-in':()=>zoom(1.24),'zoom-out':()=>zoom(1/1.24),
-    rotate:()=>{view.yaw+=Math.PI/7;draw();},
-    tilt:()=>{view.tilt=view.tilt>.9?0:view.tilt+.24;draw();},
     reset:()=>{view={zoom:1,yaw:-.08,tilt:.46,dx:0,dy:0};draw();}
   };
   stage.querySelectorAll('[data-map]').forEach(button=>button.onclick=controls[button.dataset.map]);
