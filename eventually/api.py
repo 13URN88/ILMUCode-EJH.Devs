@@ -20,9 +20,9 @@ from .services.state import Dashboard
 
 # The frontend's existing operation names are the API contract.
 OPERATIONS = {
-    Profiles: {"profile": "edit", "theme": "theme", "message": "message", "read": "read"},
+    Profiles: {"profile": "edit", "profile-photo": "change_photo", "theme": "theme", "message": "message", "read": "read"},
     Events: {"post": "post", "decision": "decision", "delete-event": "delete"},
-    Participation: {"track": "track", "untrack": "untrack", "validate": "validate",
+    Participation: {"track": "track", "register": "register", "untrack": "untrack", "validate": "validate",
                     "attendance": "record", "achievement": "record"},
     Teams: {"host": "host", **dict.fromkeys(("join", "approve", "reject", "leave"), "membership")},
 }
@@ -168,10 +168,10 @@ def create_app(folder: Path | None = None):
             return Files(db,actor(db,request)).store(kind,mime,name,bytes(body))
 
     @app.get("/api/file/{key}")
-    def download(key: str, request: Request):
+    def download(key: str, request: Request, inline: bool = False):
         with store.transaction() as db:
             meta,body = Files(db,actor(db,request)).get(key)
-        mode = "inline" if meta["kind"] in {"qr","avatar"} else "attachment"
+        mode = "inline" if (meta["kind"] in {"qr","avatar"} or (inline and meta["mime"] == "application/pdf")) else "attachment"
         return Response(body,media_type=meta["mime"],headers={
             "Content-Disposition":f"{mode}; filename*=UTF-8''{quote(meta['name'],safe='')}"})
 

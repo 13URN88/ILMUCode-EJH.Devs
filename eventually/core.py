@@ -77,6 +77,9 @@ class Database:
                             db.execute(statement)
                     self._seed(db)
                     db.execute("PRAGMA user_version=1")
+                if db.execute("PRAGMA user_version").fetchone()[0] == 1:
+                    db.execute("ALTER TABLE event_participation ADD COLUMN registered_at TEXT")
+                    db.execute("PRAGMA user_version=2")
 
     def _seed(self, db):
         sample = json.loads((RESOURCES / "demo.json").read_text())
