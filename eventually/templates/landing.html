@@ -1272,7 +1272,7 @@ dialog::backdrop{background:#070910ba}
 function eventCard(event) {
   const card = document.querySelector('#event-card').content.cloneNode(true);
   const cap = campus(event.university);
-  const label = event.date < today ? 'Ended' : event.date === today ? 'Today' : available(event) ? 'Open' : 'At capacity';
+  const label = phase(event) === 'ongoing' ? 'Ongoing' : event.date === today ? 'Today' : available(event) ? 'Open' : 'At capacity';
   card.querySelectorAll('[data-title]').forEach(node => node.textContent = event.title);
   card.querySelector('.poster').style.setProperty('--poster', colors[event.category]);
   card.querySelector('[data-category]').textContent = event.category;
