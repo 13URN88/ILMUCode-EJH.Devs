@@ -25,8 +25,8 @@ class Dashboard(Service):
             "teams":self.rows("SELECT t.* FROM teams t JOIN events e ON e.id=t.event_id WHERE e.deleted_at IS NULL"),
             "members":self.rows("SELECT m.* FROM team_members m JOIN teams t ON t.id=m.team_id WHERE "
                                 "m.status='approved' OR m.user_id=? OR t.host_id=?",uid,uid),
-            "messages":self.rows("SELECT * FROM messages WHERE sender_id=? OR recipient_id=? ORDER BY created_at,rowid",uid,uid),
+            "messages":self.rows("SELECT * FROM messages WHERE sender_id=? OR recipient_id=? ORDER BY created_at,id",uid,uid),
             "participation":participation,
-            "notes":self.rows("SELECT * FROM notifications WHERE user_id=? ORDER BY created_at DESC,rowid DESC LIMIT 200",uid),
+            "notes":self.rows("SELECT * FROM notifications WHERE user_id=? ORDER BY created_at DESC,id DESC LIMIT 200",uid),
             "unread":self.one("SELECT count(*) AS n FROM notifications WHERE user_id=? AND is_read=0",uid)["n"],
         }

@@ -1,7 +1,15 @@
 const paths={
- explore:'<circle cx="12" cy="12" r="9"/><path d="m15 9-2 4-4 2 2-4z"/>',calendar:'<rect x="4" y="6" width="16" height="14" rx="2"/><path d="M8 3v6m8-6v6M4 11h16"/>',ticket:'<path d="M4 6h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4zM14 7v10"/>',teams:'<circle cx="9" cy="9" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m2-14a3 3 0 0 1 0 6m2 3a5 5 0 0 1 2 5"/>',spark:'<path d="m12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z"/>',user:'<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>',folder:'<path d="M3 6h7l2 2h9v11H3z"/>',shield:'<path d="m12 3 8 3v5c0 5-3 8-8 10-5-2-8-5-8-10V6z"/>',search:'<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',pin:'<path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 0 1 14 0z"/><circle cx="12" cy="10" r="2"/>',bell:'<path d="M5 16h14l-2-3V9a5 5 0 0 0-10 0v4zm5 4h4"/>'
+ explore:'<circle cx="12" cy="12" r="9"/><path d="m15 9-2 4-4 2 2-4z"/>',calendar:'<rect x="4" y="6" width="16" height="14" rx="2"/><path d="M8 3v6m8-6v6M4 11h16"/>',ticket:'<path d="M4 6h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4zM14 7v10"/>',teams:'<circle cx="9" cy="9" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m2-14a3 3 0 0 1 0 6m2 3a5 5 0 0 1 2 5"/>',spark:'<path d="m12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z"/>',user:'<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>',folder:'<path d="M3 6h7l2 2h9v11H3z"/>',shield:'<path d="m12 3 8 3v5c0 5-3 8-8 10-5-2-8-5-8-10V6z"/>',search:'<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',pin:'<path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 0 1 14 0z"/><circle cx="12" cy="10" r="2"/>',bell:'<path d="M5 16h14l-2-3V9a5 5 0 0 0-10 0v4zm5 4h4"/>',settings:'<circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.5.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.5-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.8l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.5-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.5.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1-.1 1.8z"/>'
 };
 const icon=name=>'<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24">'+paths[name]+'</svg></span>';
+const themeKey='eventually-theme';
+function applyTheme(theme){
+ const value=theme==='dark'?'dark':'light';
+ document.documentElement.dataset.theme=value;
+ const color=document.querySelector('meta[name="theme-color"]');
+ if(color)color.content=value==='dark'?'#101420':'#f5f6fa';
+ try{localStorage.setItem(themeKey,value)}catch{}
+}
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const nations=campuses.map(([code,name])=>[code,code+' · '+name]);
 const opts=(items,selected)=>items.map(item=>{
@@ -12,7 +20,26 @@ const button=(label,action,id='',style='',attributes='')=>'<button type="button"
 const empty=message=>'<p class="empty">'+esc(message)+'</p>';
 let filters={search:'',category:'',university:'',when:''};
 let calendar={day:today,mode:'Month',category:'',university:'',mine:false};
-let campusCode='UKM', campusPeriod='Upcoming', listMode=false;
+let calendarOwner='';
+function restoreCalendar(userId){
+ if(calendarOwner===userId)return;
+ calendarOwner=userId;
+ Object.assign(calendar,{day:today,mode:'Month',category:'',university:'',mine:false});
+ try{
+  const saved=JSON.parse(sessionStorage.getItem('eventually-calendar:'+userId)||'null');
+  if(!saved||typeof saved!=='object')return;
+  if(typeof saved.day==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(saved.day)&&new Date(saved.day+'T12:00:00Z').toISOString().slice(0,10)===saved.day)calendar.day=saved.day;
+  if(['Day','Week','Month'].includes(saved.mode))calendar.mode=saved.mode;
+  if(categories.includes(saved.category))calendar.category=saved.category;
+  if(campuses.some(([code])=>code===saved.university))calendar.university=saved.university;
+  if(typeof saved.mine==='boolean')calendar.mine=saved.mine;
+ }catch{}
+}
+function saveCalendar(){
+ if(!data?.me?.id)return;
+ try{sessionStorage.setItem('eventually-calendar:'+data.me.id,JSON.stringify(calendar))}catch{}
+}
+let campusCode='UKM', listMode=false;
 let mapCleanup=()=>{};
 let noticeTimer;
 const main=document.querySelector('main'),dialog=document.querySelector('dialog');
@@ -45,6 +72,7 @@ function matches(event,settings){
     &&(!query||[event.title,event.description,event.category,event.venue,...campus(event.university).slice(0,3)].join(' ').toLowerCase().includes(query));
 }
 function calendarPage(){
+  saveCalendar();
   const anchor=calendar.day, isoMonth=anchor.slice(0,7), first=isoMonth+'-01';
   const weekStart=offset(anchor,-((new Date(anchor+'T12:00:00Z').getUTCDay()+6)%7));
   const start=calendar.mode==='Month'?offset(first,-((new Date(first+'T12:00:00Z').getUTCDay()+6)%7)):calendar.mode==='Week'?weekStart:anchor;
@@ -54,12 +82,10 @@ function calendarPage(){
   const days=Array.from({length:total},(_,index)=>{
     const date=offset(start,index);
     const events=items.filter(event=>event.date===date);
-    const deadlines=items.filter(event=>event.deadline===date&&event.date!==date);
-    return '<div class="day"><small>'+(total===42?Number(date.slice(-2)):dateText(date))+'</small>'
-      +events.map(event=>button(esc(event.title),'details',event.id,'compact phase-'+phase(event),'title="'+phase(event)+'"')).join('')
-      +deadlines.map(event=>button('Deadline · '+esc(event.title),'details',event.id,'compact')).join('')+'</div>';
+    return '<div class="day '+(date<today?'past-day':'')+'"><small>'+(total===42?Number(date.slice(-2)):dateText(date))+'</small>'
+      +events.map(event=>button(esc(event.title),'details',event.id,'compact phase-'+phase(event),'title="'+phase(event)+'"')).join('')+'</div>'
   }).join('');
-  main.innerHTML=pageTitle('Event calendar','See approved campus events and registration deadlines.')
+  main.innerHTML=pageTitle('Event calendar','See approved campus events.')
   +'<div class="toolbar">'+['Day','Week','Month'].map(mode=>button(mode,'calendar-mode',mode,'compact','aria-pressed="'+String(calendar.mode===mode)+'"')).join('')
   +'<select aria-label="Calendar university" data-cal="university">'+opts([['','All campuses'],...nations],calendar.university)+'</select><select aria-label="Calendar category" data-cal="category">'+opts([['','All categories'],...categories],calendar.category)+'</select><label class="choice"><input type="checkbox" data-cal="mine" '+(calendar.mine?'checked':'')+'> My events</label>'+button('Clear filters','clear-calendar')+'</div>'
   +'<p class="legend"><span class="phase-past">Past</span><span class="phase-ongoing">Ongoing</span><span class="phase-upcoming">Upcoming</span></p><section class="panel"><div class="row dialog-head"><h2>'+(total===42?monthName:total===7?dateText(start)+' to '+dateText(offset(start,6)):dateText(start))+'</h2><div class="inline">'+button('Previous','calendar-step','-1','compact')+button('Today','calendar-today','','compact')+button('Next','calendar-step','1','compact')+'</div></div>'
@@ -78,7 +104,6 @@ function proposalForm(id){
   +field('Event date',input('date',old.date||offset(today,7),'type="date" required'))
   +field('Event time (MYT)',input('time',old.time||'10:00','type="time" required'))
   +field('End date and time (MYT)',input('end',old.ends?new Date(Date.parse(old.ends)+28800000).toISOString().slice(0,16):offset(today,7)+'T12:00','type="datetime-local" required'))
-  +field('Registration deadline',input('deadline',old.deadline||offset(today,6),'type="date" required'))
   +field('Capacity',input('capacity',old.capacity||'40','type="number" min="1" max="5000" required'))
   +field('Fee (RM)',input('fee',old.fee||'0','type="number" min="0" max="5000" step=".01" required'))
   +field('Contact',input('contact',old.contact||data.me.name,'required maxlength="100"'))
@@ -86,12 +111,17 @@ function proposalForm(id){
   +field('Event description','<textarea name="description" required maxlength="1200">'+esc(old.description)+'</textarea>',true)
   +field('External registration URL',input('formUrl',old.formUrl,'type="url" '+(id&&!old.formUrl?'':'required')),true)
   +field('Registration QR image','<input type="file" name="qr" accept="image/png,image/jpeg" '+(id?'':'required')+'>',true)
-  +field('Kertas kerja (PDF or DOCX, ≤ 5 MB)','<input name="paper" type="file" accept=".pdf,.docx" '+(id?'':'required')+'>'+(old.paper?'<small>Current sample · '+esc(old.paper)+'</small>':''),true)
+  +field('Kertas kerja (PDF or DOCX, ≤ 5 MB)','<input name="paper" type="file" accept=".pdf,.docx" '+(id?'':'required')+'>'+(old.paper?'<small>Current file · '+esc(old.paper)+'</small>':''),true)
   +'</div><p class="note">The administrator can download the proposal for review.</p><p class="note" data-error role="alert"></p><div><button class="btn primary">'+ (data.me.role==='admin'?'Save event':'Submit for review') +'</button></div></form>');
 }
 
 let data, state, loadNumber=0, groupView='', groupKey='', categoryFilter='', historyTab='mine', profileId='', adminFilter='Submitted';
-const nav={discover:['Discover','explore'],calendar:['Calendar','calendar'],registrations:['My Events','ticket'],teams:['Find a Teammate','teams'],profile:['Profile','user']};
+const studentNav={discover:['Discover','explore'],calendar:['Calendar','calendar'],registrations:['My Events','ticket'],teams:['Find a Teammate','teams'],profile:['Profile','user']};
+const adminNav={discover:['Discover','explore'],calendar:['Calendar','calendar'],registrations:['Event Proposals','folder'],teams:['List of Teams','teams'],profile:['Manage User','user']};
+const studentNavGroups=[['Explore',['discover','calendar']],['Participate',['teams','registrations']],['Account',['profile','settings']]];
+const adminNavGroups=[['Explore',['discover','calendar']],['Management',['registrations','teams']],['Account',['profile','settings']]];
+let nav=studentNav;
+let activeGuide=null, guideTimer=0, guideSeenFor='';
 const phase=e=>Date.now()<Date.parse(e.starts)?'upcoming':Date.now()<Date.parse(e.ends)?'ongoing':'past';
 const person=id=>data.profiles.find(p=>p.id===id);
 const fileHref=id=>'/api/file/'+encodeURIComponent(id);
@@ -102,39 +132,135 @@ const actionForm=(op,body,label,id='')=>'<form class="stack" data-op="'+op+'" da
 const avatar=p=>p?.avatar_url?'<img class="avatar" alt="" src="'+fileHref(p.avatar_url)+'">':'<span class="avatar initials">'+esc((p?.name||'?').slice(0,1))+'</span>';
 const myParticipation=()=>data.participation.filter(p=>p.user_id===data.me.id);
 function section(name,body){return '<section class="stack"><h2>'+esc(name)+'</h2>'+body+'</section>'}
+function motionSettings(){
+ if(!window.Motion)return '';
+ return section('Motion',button('Reduce motion','motion','','','aria-pressed="'+Motion.reduced()+'"')+'<p class="note">Turns off parallax, card tilt and spring animations on this device.</p>');
+}
 async function request(path,options){const res=await fetch(path,{...options,cache:'no-store'});let payload;try{payload=await res.json()}catch{throw Error('Your session may have expired. Reload and sign in again.')}if(!res.ok)throw Error(payload.error||'Request failed.');return payload}
-async function refresh(draw=true){const version=++loadNumber;const next=await request('/api/state');if(version!==loadNumber)return;data=next;state={events:data.events,registrations:Object.fromEntries(myParticipation().map(p=>[p.event_id,true]))};if(draw)render()}
+async function refresh(draw=true){const version=++loadNumber;const next=await request('/api/state');if(version!==loadNumber)return;next.me.theme=next.me.theme==='light'?'light':'dark';data=next;restoreCalendar(data.me.id);state={events:data.events,registrations:Object.fromEntries(myParticipation().map(p=>[p.event_id,true]))};if(draw)render()}
 async function mutate(op,body={}){const result=await request('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,op})});await refresh(false);if(result.warning)toast(result.warning);return result}
 async function upload(f,kind){if(!f?.size)return '';return (await request('/api/upload?kind='+kind,{method:'POST',headers:{'Content-Type':f.type,'X-File-Name':encodeURIComponent(f.name)},body:f})).id}
+function setDrawer(open){
+ document.body.classList.toggle('drawer-open',open);
+ document.body.classList.toggle('drawer-closed',!open);
+ const sidebar=document.getElementById('sidebar');
+ if(sidebar)sidebar.setAttribute('aria-hidden',String(!open));
+ const toggle=document.querySelector('[data-action="drawer"]');
+ if(toggle){toggle.setAttribute('aria-expanded',String(open));toggle.setAttribute('aria-label',open?'Close navigation':'Open navigation')}
+}
+function closeDrawer(){const wasOpen=document.body.classList.contains('drawer-open');setDrawer(false);if(wasOpen)document.querySelector('[data-action="drawer"]')?.focus()}
 function resetTab(page){
  groupView='';groupKey='';profileId='';categoryFilter='';historyTab='mine';
+ closeDrawer();
  if(dialog.open)dialog.close();history.pushState(null,'',location.pathname+'#'+page);
- if(matchMedia('(max-width:820px)').matches)document.body.classList.remove('drawer-open');
  render();main.focus();window.scrollTo(0,0);
 }
 function render(){
- if(!data)return;mapCleanup();mapCleanup=()=>{};
+ if(!data)return;main.removeAttribute('aria-busy');mapCleanup();mapCleanup=()=>{};
  const page=route(),me=data.me;
- document.documentElement.dataset.theme=me.theme;
- document.getElementById('navigation').innerHTML='<nav class="nav-group" aria-label="Main navigation">'+Object.entries(nav).map(([key,[label,glyph]])=>'<a href="#'+key+'" data-nav="'+key+'" class="nav-link '+(page===key?'active':'')+'">'+icon(glyph)+label+'</a>').join('')+'</nav>';
+ nav=me.role==='admin'?adminNav:studentNav;
+ applyTheme(me.theme);
+ const navGroups=me.role==='admin'?adminNavGroups:studentNavGroups;
+ document.getElementById('navigation').innerHTML='<nav aria-label="Main navigation">'+navGroups.map(([group,items])=>'<div class="nav-group" data-guide-group="'+esc(group.toLowerCase())+'"><p class="nav-label">'+esc(group)+'</p>'+items.map(key=>{
+  if(key==='settings')return '<button type="button" class="nav-link" data-action="settings">'+icon('settings')+'Settings</button>';
+  const [label,glyph]=nav[key];return '<a href="#'+key+'" data-nav="'+key+'" class="nav-link '+(page===key?'active':'')+'">'+icon(glyph)+label+'</a>';
+ }).join('')+'</div>').join('')+'</nav>';
  document.getElementById('crumb').textContent=nav[page]?.[0]||({event:'Event details',admin:'Administration'}[page]||'Discover');
- document.getElementById('account').innerHTML=(me.role==='admin'?button('Admin','admin','','compact'):'')+button(icon('bell')+(data.unread?'<b class="badge">'+data.unread+'</b>':''),'notifications','','compact','aria-label="Notifications, '+data.unread+' unread"')+button('⚙','settings','','compact','aria-label="Settings"')+button(avatar(me),'my-profile','','avatar-btn','aria-label="Profile menu"');
- const renders={discover,calendar:calendarPage,event:eventPage,teams:teamsPage,registrations:myEvents,profile:profilePage,admin:me.role==='admin'?adminPage:discover};
+ document.getElementById('account').innerHTML=button(avatar(me),'open-profile','','avatar-btn','aria-label="Open profile"')+(me.role==='admin'?'':button(icon('bell')+(data.unread?'<b class="badge">'+data.unread+'</b>':''),'notifications','','compact','aria-label="Notifications, '+data.unread+' unread"'));
+ const renders={discover,calendar:calendarPage,event:eventPage,teams:me.role==='admin'?adminTeamsPage:teamsPage,registrations:me.role==='admin'?adminProposalsPage:myEvents,profile:me.role==='admin'?manageUsersPage:profilePage,admin:me.role==='admin'?adminProposalsPage:discover};
  (renders[page]||discover)();
- const toggle=document.querySelector('[data-action="drawer"]');toggle.setAttribute('aria-expanded',String(matchMedia('(max-width:820px)').matches?document.body.classList.contains('drawer-open'):!document.body.classList.contains('drawer-closed')));
+ const open=document.body.classList.contains('drawer-open'),toggle=document.querySelector('[data-action="drawer"]');
+ toggle.setAttribute('aria-expanded',String(open));toggle.setAttribute('aria-label',open?'Close navigation':'Open navigation');
+ document.getElementById('sidebar').setAttribute('aria-hidden',String(!open));
+ if(window.Motion)Motion.afterRender(page);
+ maybeStartGuide();
+}
+function guideSteps(){
+ return data.me.role==='admin' ? [
+  {target:'[data-guide-group="explore"]',title:'Explore events',body:'Discover campus events and use the calendar to plan by day, week, or month.'},
+  {target:'[data-guide-group="management"]',title:'Manage campus activity',body:'Review student event proposals and browse the teams students have created.'},
+  {target:'[data-guide-group="account"]',title:'Manage accounts and settings',body:'Configure user profiles and roles. Settings contains appearance options and sign out.'}
+ ]:[
+  {target:'[data-guide-group="explore"]',title:'Discover and plan',body:'Browse upcoming and ongoing campus events, then use the calendar to plan by day, week, or month.'},
+  {target:'[data-guide-group="participate"]',title:'Join in',body:'Find a Teammate to join or request a team. My Events keeps your saved events and participation together.'},
+  {target:'[data-guide-group="account"]',title:'Your account',body:'Keep your profile current. Settings lets you change the theme, motion preferences, or sign out.'}
+ ];
+}
+function maybeStartGuide(){
+ if(!data||activeGuide||guideTimer||guideSeenFor===data.me.id)return;
+ const key='eventually-guide-v1:'+data.me.id;
+ try{if(localStorage.getItem(key)==='done'){guideSeenFor=data.me.id;return}}catch{}
+ guideTimer=setTimeout(()=>{
+  guideTimer=0;
+  if(!data||activeGuide||dialog.open||guideSeenFor===data.me.id)return;
+  startGuide(key);
+ },450);
+}
+function startGuide(key='eventually-guide-v1:'+data.me.id){
+ if(!data||activeGuide)return;
+ setDrawer(true);
+ const layer=document.createElement('div');
+ layer.className='guide-layer';
+ layer.innerHTML='<div class="guide-shade"></div><div class="guide-shade"></div><div class="guide-shade"></div><div class="guide-shade"></div><div class="guide-focus-guard"></div><div class="guide-frame"></div><section class="guide-card" role="dialog" aria-modal="true" aria-labelledby="guide-title"></section>';
+ document.body.append(layer);
+ activeGuide={key,steps:guideSteps(),index:0,layer};
+ setTimeout(()=>{if(activeGuide?.layer===layer)renderGuideStep(true)},300);
+}
+function positionGuide(){
+ if(!activeGuide)return;
+ const step=activeGuide.steps[activeGuide.index],target=document.querySelector(step.target);
+ if(!target)return;
+ const rect=target.getBoundingClientRect(),pad=5;
+ const left=Math.max(0,rect.left-pad),top=Math.max(0,rect.top-pad);
+ const right=Math.min(innerWidth,rect.right+pad),bottom=Math.min(innerHeight,rect.bottom+pad);
+ const [shadeTop,shadeBottom,shadeLeft,shadeRight]=activeGuide.layer.querySelectorAll('.guide-shade');
+ const focus=activeGuide.layer.querySelector('.guide-focus-guard'),frame=activeGuide.layer.querySelector('.guide-frame');
+ const fill=(node,x,y,w,h)=>{node.style.left=x+'px';node.style.top=y+'px';node.style.width=Math.max(0,w)+'px';node.style.height=Math.max(0,h)+'px'};
+ fill(shadeTop,0,0,innerWidth,top);
+ fill(shadeBottom,0,bottom,innerWidth,innerHeight-bottom);
+ fill(shadeLeft,0,top,left,bottom-top);
+ fill(shadeRight,right,top,innerWidth-right,bottom-top);
+ fill(focus,left,top,right-left,bottom-top);
+ fill(frame,left,top,right-left,bottom-top);
+ const card=activeGuide.layer.querySelector('.guide-card');
+ const cardWidth=card.offsetWidth,cardHeight=card.offsetHeight,gap=14;
+ let cardTop=innerHeight-rect.bottom>=cardHeight+gap?rect.bottom+gap:rect.top-cardHeight-gap;
+ cardTop=Math.max(16,Math.min(innerHeight-cardHeight-16,cardTop));
+ let cardLeft=rect.left+(rect.width-cardWidth)/2;
+ cardLeft=Math.max(16,Math.min(innerWidth-cardWidth-16,cardLeft));
+ card.style.left=cardLeft+'px';card.style.top=cardTop+'px';
+ activeGuide.layer.classList.add('is-ready');
+}
+function renderGuideStep(focusNext=false){
+ if(!activeGuide)return;
+ const {steps,index,layer}=activeGuide,step=steps[index],card=layer.querySelector('.guide-card');
+ const previous=index===0?'':'<button type="button" class="btn compact" data-guide-prev>Back</button>';
+ const next=index===steps.length-1?'Finish':'Next';
+ card.innerHTML='<div class="guide-kicker">Quick guide · '+(index+1)+' of '+steps.length+'</div><h2 id="guide-title">'+esc(step.title)+'</h2><p>'+esc(step.body)+'</p><div class="guide-actions"><button type="button" class="btn compact" data-guide-skip>Skip</button><div class="guide-step-actions">'+previous+'<button type="button" class="btn primary" data-guide-next>'+next+'</button></div></div>';
+ card.querySelector('[data-guide-skip]').onclick=finishGuide;
+ card.querySelector('[data-guide-prev]')?.addEventListener('click',()=>{activeGuide.index--;renderGuideStep(true)});
+ card.querySelector('[data-guide-next]').onclick=()=>{if(activeGuide.index===activeGuide.steps.length-1)finishGuide();else{activeGuide.index++;renderGuideStep(true)}};
+ positionGuide();
+ if(focusNext)card.querySelector('[data-guide-next]').focus({preventScroll:true});
+}
+function finishGuide(){
+ if(!activeGuide)return;
+ const {layer,key}=activeGuide;
+ activeGuide=null;guideSeenFor=data.me.id;
+ try{localStorage.setItem(key,'done')}catch{}
+ layer.remove();closeDrawer();
 }
 function eventPage(){
  const params=new URLSearchParams(location.search),e=eventById(params.get('event'));if(!e){main.innerHTML=empty('Event unavailable.');return}
- const team=params.get('tab')==='teams',tracked=state.registrations[e.id];
+ const pastDate=e.date<today,team=!pastDate&&params.get('tab')==='teams',tracked=state.registrations[e.id];
  const google=new URL('https://calendar.google.com/calendar/render'),stamp=s=>s.replace(/[-:]/g,'').replace(/\.\d{3}/,'');
  google.search=new URLSearchParams({action:'TEMPLATE',text:e.title,dates:stamp(e.starts)+'/'+stamp(e.ends),ctz:'Asia/Kuala_Lumpur',location:e.venue,details:e.description});
- const tabs='<div class="inline">'+eventLink(e,'details','Details')+eventLink(e,'teams','Teams')+'</div>';
+ const tabs=pastDate?'':'<div class="inline">'+eventLink(e,'details','Details')+eventLink(e,'teams','Teams')+'</div>';
  const registration=myParticipation().find(p=>p.event_id===e.id);
- const registrationAction=e.formUrl&&e.deadline>=today&&phase(e)==='upcoming'
-  ? (registration?.registered_at?status('Registration reported'):button('I registered externally','register',e.id))
-  : '';
- const details='<article class="panel stack"><h2>About the event</h2><p>'+esc(e.description)+'</p><p>'+esc([e.association,e.venue,e.time+' MYT'].join(' · '))+'</p><p>'+esc(e.eligibility)+' · '+esc(e.fee?'RM '+e.fee:'Free')+'</p><p>Registration deadline · '+esc(dateText(e.deadline))+'</p><div class="actions">'+(e.formUrl&&e.deadline>=today?button('Register externally','external',e.id,'primary'):status(e.deadline<today?'Registration closed':'Registration link unavailable'))+registrationAction+button(tracked?'Saved to My Events':'Save to My Events','track',e.id,'',tracked?'disabled':'')+'<a class="btn" target="_blank" rel="noopener" href="'+esc(google.href)+'">Add to Google Calendar</a></div>'+(e.qrKey?'<img width="150" alt="Organiser registration QR" src="'+fileHref(e.qrKey)+'">':'')+'</article>';
- main.innerHTML=pageTitle(esc(e.title),e.university+' · '+dateText(e.date))+'<div class="stack">'+tabs+(team?teamList(e.id):details)+'</div>';
+ const canRegister=e.formUrl&&phase(e)==='upcoming';
+ const registrationAction=canRegister?(registration?.registered_at?status(registration.registration_status==='Waitlisted'?'Waitlisted':'Registration reported'):button('I registered externally','register',e.id)):'';
+ const details='<article class="panel stack"><h2>About the event</h2><p>'+esc(e.description)+'</p><p>'+esc([e.association,e.venue,e.time+' MYT'].join(' - '))+'</p><p>'+esc(e.eligibility)+' - '+esc(e.fee?'RM '+e.fee:'Free')+'</p><div class="actions">'+(canRegister?button('Register externally','external',e.id,'primary'):status(e.formUrl?'Registration closed':'Registration link unavailable'))+registrationAction+button(tracked?'Saved to My Events':'Save to My Events','track',e.id,'',tracked?'disabled':'')+'<a class="btn" target="_blank" rel="noopener" href="'+esc(google.href)+'">Add to Google Calendar</a></div>'+(e.qrKey?'<img width="150" alt="Organiser registration QR" src="'+fileHref(e.qrKey)+'">':'')+'</article>';
+ main.innerHTML=pageTitle(esc(e.title),e.university+' - '+dateText(e.date))+'<div class="stack">'+tabs+(team?teamList(e.id):details)+'</div>';
 }
 function myEvents(){
  const me=data.me.id,mine=myParticipation(),toCheck=data.participation.filter(p=>eventById(p.event_id)?.owner===me&&p.verification_status==='pending'&&phase(eventById(p.event_id))==='past');
@@ -152,38 +278,69 @@ function profileBody(p,own=false){
 function profilePage(){
  const me=data.me;main.innerHTML=pageTitle('Profile',me.name,'<div class="actions">'+button('Edit profile','edit-profile',me.id)+button('Change profile photo','change-photo')+button('Preview public profile','public-profile',me.id)+button('Print profile and history','print')+'</div>')+'<div class="stack">'+(!me.updated_at?'<p class="note no-print">Complete your profile so team hosts can see your university and skills.</p>':'')+profileBody(me,true)+'</div>';
 }
-function editProfile(id){const p=person(id);showDialog('Edit profile',actionForm('profile',field('Name',input('name',p.name,'required maxlength="90"'))+field('University','<select name="university" required>'+opts([['','Select university'],...nations],p.university)+'</select>')+field('Photo (PNG or JPEG, up to 2 MB)','<input type="file" name="photo" accept="image/png,image/jpeg">')+field('LinkedIn (optional)',input('linkedin_url',p.linkedin_url,'type="url"'))+field('Interests',input('interests',p.interests))+field('Skills',input('skills',p.skills))+field('Portfolio',input('portfolio',p.portfolio)),'Save and preview',id))}
+function editProfile(id){const p=person(id),admin=data.me.role==='admin';const email=admin?field('Email',input('email',p.email||'','type="email" disabled')):'';const role=admin&&p.id!==data.me.id?field('Account role','<select name="role">'+opts(['student','admin'],p.role)+'</select>'):'';showDialog(admin?'Manage user':'Edit profile',actionForm('profile',email+role+field('Name',input('name',p.name,'required maxlength="90"'))+field('University','<select name="university" required>'+opts([['','Select university'],...nations],p.university)+'</select>')+(admin&&p.id!==data.me.id?'':field('Photo (PNG or JPEG, up to 2 MB)','<input type="file" name="photo" accept="image/png,image/jpeg">'))+field('LinkedIn (optional)',input('linkedin_url',p.linkedin_url,'type="url"'))+field('Interests',input('interests',p.interests))+field('Skills',input('skills',p.skills))+field('Portfolio',input('portfolio',p.portfolio))+field('Profile visibility','<select name="portfolio_visible">'+opts([['true','Visible to other students'],['false','Private']],String(p.portfolio_visible))+'</select>'),'Save changes',id))}
 const memberRows=t=>data.members.filter(m=>m.team_id===t.id&&m.status==='approved');
 const membership=t=>data.members.find(m=>m.team_id===t.id&&m.user_id===data.me.id);
-function teamCard(t){const members=memberRows(t),m=membership(t),free=members.length<t.capacity;return '<article class="panel stack '+(free?'recruiting':'')+'">'+heading(t.name,(person(t.host_id)?.name||'Host')+' · '+t.skills)+'<div class="inline">'+status(t.join_mode==='open'?'Open':'Request')+status(members.length+'/'+t.capacity+' members')+(m?.status==='approved'?status('You are in this team'):m?status(m.status):'')+'</div><progress max="'+t.capacity+'" value="'+members.length+'"></progress>'+button('View team','group',t.id)+'</article>'}
-function teamList(id){const teams=data.teams.filter(t=>t.event_id===id),n=teams.filter(t=>memberRows(t).length<t.capacity).length;return section(n+' '+(n===1?'team needs':'teams need')+' a teammate','<div class="cards">'+(teams.map(teamCard).join('')||empty('No teams yet.'))+'</div>'+button('Host a team','host',id))}
+const currentTeamForEvent=(eventId,exclude='')=>data.teams.find(t=>t.event_id===eventId&&t.id!==exclude&&membership(t)?.status==='approved');
+let teamParentView='',teamParentKey='';
+function teamCard(t){if(eventById(t.event_id)?.date<today)return '';const members=memberRows(t),m=data.me.role==='admin'?null:membership(t),free=members.length<t.capacity;return '<article class="panel stack '+(free?'recruiting':'')+'">'+heading(t.name,(person(t.host_id)?.name||'Host')+' - '+t.skills)+'<div class="inline">'+status(t.join_mode==='open'?'Open':'Request')+status(members.length+'/'+t.capacity+' members')+(m?.status==='approved'?status('You are in this team'):m?status(m.status):'')+'</div><progress max="'+t.capacity+'" value="'+members.length+'"></progress>'+button('View team','group',t.id)+'</article>'}
+function teamList(id){const event=eventById(id);if(!event||event.date<today)return empty('Teams are unavailable for past events.');const teams=data.teams.filter(t=>t.event_id===id),n=teams.filter(t=>memberRows(t).length<t.capacity).length;return section(n+' '+(n===1?'team needs':'teams need')+' a teammate','<div class="cards">'+(teams.map(teamCard).join('')||empty('No teams yet.'))+'</div>'+(data.me.role==='admin'?'':button('Host a team','host',id)))}
+function teamChat(t){
+ const messages=data.team_messages.filter(m=>m.team_id===t.id).map(m=>{const sender=person(m.sender_id),own=m.sender_id===data.me.id;return '<article class="team-message'+(own?' own':'')+'"><div class="team-message-head">'+button(avatar(sender),'public-profile',m.sender_id,'compact','aria-label="View '+esc(sender?.name||'member')+' profile"')+'<strong>'+esc(sender?.name||'Team member')+'</strong><small>'+esc(new Date(m.created_at).toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur'}))+'</small></div><p>'+esc(m.body)+'</p></article>'}).join('');
+ const composer='<div class="team-chat-compose"><textarea name="body" required maxlength="2000" aria-label="Write a message to your team" placeholder="Write a message..."></textarea><button class="btn primary team-send" aria-label="Send message" title="Send message"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>';
+ return section('Team chat','<div class="team-chat" aria-live="polite">'+(messages||empty('Messages from your team will appear here.'))+'</div><form class="stack team-chat-form" data-op="team-message" data-id="'+esc(t.id)+'">'+composer+'<p data-error role="alert"></p></form>');
+}
 function teamsPage(){
- const navs='<div class="actions">'+button('Find a team','teams-home')+button('My Teams','mine')+button('Host a team','host')+'</div>';let body='';
+ const navs='<div class="actions team-section-nav">'+button('Find a team','teams-home')+button('My teams','mine')+'</div>';let body='';
  if(groupView==='group'){
-  const t=data.teams.find(t=>t.id===groupKey);if(!t){main.innerHTML=empty('Team unavailable.');return}const m=membership(t),host=t.host_id===data.me.id;
+  const t=data.teams.find(t=>t.id===groupKey);if(!t||eventById(t.event_id)?.date<today){main.innerHTML=empty('Team unavailable.');return}
+  const m=membership(t),host=t.host_id===data.me.id,approved=m?.status==='approved',full=memberRows(t).length>=t.capacity;
   const people=memberRows(t).map(m=>row(heading(person(m.user_id)?.name,m.user_id===t.host_id?'Host':'Member'),button('View profile','public-profile',m.user_id))).join('');
-  const requests=data.members.filter(m=>m.team_id===t.id&&m.status==='pending').map(m=>row(heading(person(m.user_id)?.name,'Request to join'),button('Profile','public-profile',m.user_id)+button('Approve','accept-member',m.user_id)+button('Decline','decline-member',m.user_id))).join('');
-  body=section(t.name,'<p>'+esc(t.about)+'</p>'+status(t.join_mode==='open'?'Open':'Request')+'<p>'+memberRows(t).length+'/'+t.capacity+' members</p>'+((m?.status==='approved')?'<h3>You are in this team</h3>':'')+people+'<div class="actions">'+(host?'':button('Message host','message',t.host_id)+(m&&m.status!=='rejected'?button(m.status==='pending'?'Cancel request':'Leave team','leave',t.id):button(t.join_mode==='open'?'Join this team':'Request to join','join',t.id,'primary',memberRows(t).length>=t.capacity?'disabled':'')))+'</div>')+(host?section('Join requests',requests||empty('No pending requests.')):'');
- }else if(groupView==='mine')body=section('My Teams',data.teams.filter(t=>['approved','pending'].includes(membership(t)?.status)).map(teamCard).join('')||empty('Join or host a team to see it here.'));
+  const requests=data.members.filter(m=>m.team_id===t.id&&m.status==='pending').map(m=>row(heading(person(m.user_id)?.name,'Request to join'),button('View profile','public-profile',m.user_id)+button('Approve','accept-member',m.user_id)+button('Decline','decline-member',m.user_id))).join('');
+  let membershipAction='';
+  if(approved||m?.status==='pending')membershipAction=button(approved?'Leave team':'Cancel request','leave',t.id,'');
+  else {const other=currentTeamForEvent(t.event_id,t.id);membershipAction=other?'<p class="note">You are already in '+esc(other.name)+' for this event. Leave that team before joining another.</p>':full?status('Team is full'):button(t.join_mode==='open'?'Join this team':'Request to join',t.join_mode==='open'?'join':'request-join',t.id,'primary');}
+  body='<div class="stack">'+section(t.name,'<p>'+esc(t.about)+'</p><div class="inline">'+status(t.join_mode==='open'?'Open to join':'Request host approval')+status(memberRows(t).length+'/'+t.capacity+' members')+'</div>'+people+'<div class="actions">'+membershipAction+'</div>')+(host?section('Join requests',requests||empty('No pending requests.')):'')+(approved?teamChat(t):'')+'</div>';
+ }else if(groupView==='mine')body=section('My teams',data.teams.filter(t=>['approved','pending'].includes(membership(t)?.status)).map(teamCard).join('')||empty('Join or host a team to see it here.'));
  else if(groupView==='event')body=section(eventById(groupKey)?.title||'Event',teamList(groupKey));
- else body='<div class="toolbar"><select id="team-filter" aria-label="Event category">'+opts([['','All categories'],...categories],categoryFilter)+'</select>'+button('Clear filter','clear-team')+'</div>'+live().filter(e=>!categoryFilter||e.category===categoryFilter).sort(byDate).map(e=>{const n=data.teams.filter(t=>t.event_id===e.id&&memberRows(t).length<t.capacity).length;return row(heading(e.title,n+' recruiting '+(n===1?'team':'teams')+' · '+e.university),button('Find a team','event-teams',e.id))}).join('');
- main.innerHTML=pageTitle('Find a Teammate','Find or host a team for a campus event.')+'<div class="stack">'+navs+body+'</div>';
+ else if(groupView==='host-select')body=section('Choose an event',live().filter(e=>e.date>=today).map(e=>row(heading(e.title,dateText(e.date)+' - '+e.university),button('Host a team','host',e.id))).join('')||empty('No upcoming events are available for team hosting.'));
+ else if(groupView==='host')body=section('Host a team',hostForm(groupKey));
+ else body='<div class="toolbar"><select id="team-filter" aria-label="Event category">'+opts([['','All categories'],...categories],categoryFilter)+'</select>'+button('Clear filter','clear-team')+'</div>'+live().filter(e=>!categoryFilter||e.category===categoryFilter).sort(byDate).map(e=>{const n=data.teams.filter(t=>t.event_id===e.id&&memberRows(t).length<t.capacity).length;return row(heading(e.title,n+' recruiting '+(n===1?'team':'teams')+' - '+e.university),button('Find a team','event-teams',e.id))}).join('');
+ main.innerHTML=(groupView?button('&lsaquo;','teams-back','','back-btn','aria-label="Back to team sections"'):'')+pageTitle('Find a Teammate','Find a team for a campus event.')+'<div class="stack">'+(groupView?'':navs)+body+'</div>';
 }
-function hostForm(id){showDialog('Host a team',actionForm('host',field('Event','<select name="event" required>'+opts(live().map(e=>[e.id,e.title]),id)+'</select>')+field('Team name',input('name','','required maxlength="60"'))+field('Maximum members',input('capacity',3,'type="number" required min="2" max="20"'))+field('Joining policy','<select name="mode"><option value="open">Open · join immediately</option><option value="request">Request · host approval</option></select>')+field('Skills needed',input('skills'))+field('About the team','<textarea name="about" required></textarea>'),'Create team'))}
+function hostForm(id){return actionForm('host','<input type="hidden" name="event" value="'+esc(id)+'">'+field('Team name',input('name','','required maxlength="60"'))+field('Maximum members',input('capacity',3,'type="number" required min="2" max="20"'))+field('Joining policy','<select name="mode"><option value="open">Open to anyone</option><option value="request">Request first; host approves</option></select>')+field('Skills needed',input('skills'))+field('About the team','<textarea name="about" required maxlength="500"></textarea>'),'Publish team')}
 function messages(id){const p=person(id);if(!p)return;const thread=data.messages.filter(m=>m.sender_id===id||m.recipient_id===id);showDialog('Messages · '+p.name,thread.map(m=>row(heading(person(m.sender_id)?.name,m.body))).join('')+actionForm('message',field('Message','<textarea required maxlength="1000" name="body"></textarea>'),'Send',id))}
-function adminPage(){
- const events=state.events.filter(e=>!adminFilter||e.status===adminFilter).map(e=>row(heading(e.title,e.status+' · '+e.university),button('Review details','review',e.id)+button('Edit','proposal',e.id)+button('Delete','delete-event',e.id))).join('');
- main.innerHTML=pageTitle('Administration','Manage campus events, proposals and student profiles.',button('Add Event','proposal'))+'<div class="stack"><div class="actions">'+Object.entries(nav).map(([key,[label]])=>button(label,'admin-view',key)).join('')+'</div><div class="toolbar"><select id="admin-filter" aria-label="Review status">'+opts([['','All statuses'],'Submitted','Published','Needs amendments','Rejected'],adminFilter)+'</select>'+button('Clear filter','clear-admin')+'</div>'+section('Proposal Review',events||empty('No matching events.'))+section('Student profiles',data.profiles.filter(p=>!p.id.startsWith('sample-')&&p.id!==data.me.id).map(p=>row(heading(p.name,p.university),button('Edit profile','edit-profile',p.id))).join('')||empty('No student profiles yet.'))+'</div>';
+function notificationsContent(){if(data.me.role==='admin')return section('Updates',empty('No administrator requests are available.'));const senders=[...new Set(data.messages.map(m=>m.sender_id===data.me.id?m.recipient_id:m.sender_id))];return section('Updates',data.notes.map(x=>row(heading(x.message,x.created_at+' UTC'))).join('')||empty('No notifications yet.'))+section('Inbox',senders.map(id=>button(esc(person(id)?.name),'message',id)).join('')||empty('No messages yet.'))}
+function adminProposalsPage(){
+ const proposals=state.events.filter(e=>e.owner&&(!adminFilter||e.status===adminFilter)).sort(byDate).map(e=>row(heading(e.title,[person(e.owner)?.name,dateText(e.date),e.university].filter(Boolean).join(' - '))+status(e.status),button('Review details','review',e.id)+button('Edit proposal','proposal',e.id)+button('Delete event','delete-event',e.id))).join('');
+ main.innerHTML=pageTitle('Student Event Proposals','Review event proposals submitted by students.')+'<div class="stack"><div class="toolbar"><select id="admin-filter" aria-label="Proposal status">'+opts([['','All statuses'],'Submitted','Needs amendments','Published','Rejected'],adminFilter)+'</select>'+button('Clear filter','clear-admin')+'</div>'+section('Proposals',proposals||empty('No student event proposals match this status.'))+'</div>';
 }
-function teamRoute(view,id=''){resetTab('teams');groupView=view;groupKey=id;render()}
+function adminTeamsPage(){
+ if(groupView==='group'){
+  const t=data.teams.find(team=>team.id===groupKey);if(!t||eventById(t.event_id)?.date<today){main.innerHTML=empty('Team unavailable.');return}
+  const event=eventById(t.event_id),people=memberRows(t).map(m=>row(heading(person(m.user_id)?.name,m.user_id===t.host_id?'Host':'Member'),button('View profile','public-profile',m.user_id))).join('');
+  main.innerHTML=button('&lsaquo;','teams-back','','back-btn','aria-label="Back to team list"')+pageTitle('List of Teams',event?.title||'Team details')+'<div class="stack">'+section(t.name,'<p>'+esc(t.about)+'</p><div class="inline">'+status(t.join_mode==='open'?'Open':'Request')+status(memberRows(t).length+'/'+t.capacity+' members')+'</div>'+people+(!people?empty('No team members are listed.'):'') )+'</div>';
+  return;
+ }
+ const rows=data.teams.filter(t=>eventById(t.event_id)?.date>=today).map(t=>{const event=eventById(t.event_id);return row(heading(t.name,[event?.title,person(t.host_id)?.name,dateText(event?.date)].filter(Boolean).join(' - '))+status(t.join_mode==='open'?'Open':'Request')+status(memberRows(t).length+'/'+t.capacity+' members'),button('View team','group',t.id))}).join('');
+ main.innerHTML=pageTitle('List of Teams','View student-hosted teams for current events.')+section('Teams',rows||empty('No teams are available for current events.'));
+}
+function manageUsersPage(){
+ const users=data.profiles.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(p=>row(heading(p.name,[p.email,p.university].filter(Boolean).join(' - '))+status(p.role||'student'),button('Configure user','edit-profile',p.id))).join('');
+ main.innerHTML=pageTitle('Manage User','Manage user profiles and account roles.')+section('Users',users||empty('No users are available.'));
+}
+function adminPage(){adminProposalsPage()}
+
+function teamRoute(view,id=''){if(view==='group'){teamParentView=groupView;teamParentKey=groupKey}resetTab('teams');groupView=view;groupKey=id;render()}
 const actions={
- close:()=>dialog.close(),drawer:()=>{document.body.classList.toggle(matchMedia('(max-width:820px)').matches?'drawer-open':'drawer-closed');render()},
- settings:()=>showDialog('Settings',section('Personalisation',button('Dark mode','theme','dark','',data.me.theme==='dark'?'aria-pressed="true"':'')+button('Light mode','theme','light','',data.me.theme==='light'?'aria-pressed="true"':''))+'<form method="post" action="/logout" target="_top"><button class="btn" type="submit">Sign out</button></form>'),
- theme:async id=>{await mutate('theme',{theme:id});dialog.close();render()},
- 'admin-view':id=>resetTab(id),admin:()=>resetTab('admin'),'my-profile':()=>showDialog('Profile','<div class="actions">'+button('View Profile','open-profile')+'<form method="post" action="/logout"><button class="btn">Sign Out</button></form></div>'),
- 'open-profile':()=>resetTab('profile'),
- 'hero-scroll':id=>document.getElementById(id)?.scrollIntoView({block:'start'}),print:()=>window.print(),
- notifications:async()=>{const n=data.notes,senders=[...new Set(data.messages.map(m=>m.sender_id===data.me.id?m.recipient_id:m.sender_id))];showDialog('Notifications',section('Updates',n.map(x=>row(heading(x.message,x.created_at+' UTC'))).join('')||empty('No notifications yet.'))+section('Messages',senders.map(id=>button(esc(person(id)?.name),'message',id)).join('')||empty('No conversations.')));await mutate('read');render()},
+ close:()=>dialog.close(),drawer:()=>setDrawer(!document.body.classList.contains('drawer-open')),'drawer-close':closeDrawer,
+ settings:()=>{closeDrawer();showDialog('Settings',section('Personalisation',button('Dark mode','theme','dark','',data.me.theme==='dark'?'aria-pressed="true"':'')+button('Light mode','theme','light','',data.me.theme==='light'?'aria-pressed="true"':''))+motionSettings()+'<form method="post" action="/logout" target="_top"><button class="btn" type="submit">Sign out</button></form>')},
+ theme:async id=>{await mutate('theme',{theme:id});data.me.theme=id;applyTheme(id);dialog.close();render()},
+ motion:()=>{if(window.Motion){Motion.toggleReduced();actions.settings()}},
+ 'admin-view':id=>resetTab(id),admin:()=>resetTab('admin'),'my-profile':()=>resetTab('profile'),
+ 'open-profile':()=>resetTab('profile'),'teams-back':()=>{if(groupView==='group'&&teamParentView){groupView=teamParentView;groupKey=teamParentKey}else{groupView='';groupKey=''}render();window.scrollTo(0,0)},
+ 'hero-scroll':id=>document.getElementById(id)?.scrollIntoView({block:'start'}),spotlight:(id,trigger)=>window.Motion?.openEvent(id,trigger),print:()=>window.print(),
+ notifications:async()=>{if(data.me.role==='admin')return;showDialog('Notifications',notificationsContent());await mutate('read');render()},
  filters:showFilters,clear:()=>{filters={search:'',state:'',university:'',category:'',when:''};if(dialog.open)dialog.close();render()},
  'map-mode':()=>{listMode=!listMode;render()},campus:id=>{campusCode=id;render()},details:id=>{location.href='?event='+encodeURIComponent(id)+'#event'},
  'clear-calendar':()=>{Object.assign(calendar,{category:'',university:'',mine:false});render()},
@@ -216,8 +373,9 @@ const actions={
   'Save photo')),
  'edit-profile':editProfile,'public-profile':id=>{const p=person(id);if(p)showDialog('Public profile',profileBody(p))},
  group:id=>teamRoute('group',id),mine:()=>teamRoute('mine'),'teams-home':()=>teamRoute(''),'event-teams':id=>teamRoute('event',id),
- 'clear-team':()=>{categoryFilter='';render()},host:hostForm,message:messages,
- join:async id=>{await mutate('join',{id});teamRoute('group',id)},leave:async id=>{await mutate('leave',{id});render()},
+ 'clear-team':()=>{categoryFilter='';render()},host:id=>{if(data.me.role==='admin'){toast('Administrators cannot host teams.');return}teamRoute(id?'host':'host-select',id||'')},message:messages,
+ 'request-join':id=>{const t=data.teams.find(team=>team.id===id);if(t)showDialog('Request to join '+t.name,actionForm('join',field('Message to host','<textarea name="body" required maxlength="850" placeholder="Tell the host why you would like to join"></textarea>'),'Send request',id))},
+ join:async id=>{await mutate('join',{id});render();toast('You joined the team.')},leave:async id=>{await mutate('leave',{id});render()},
  'accept-member':async user=>{await mutate('approve',{id:groupKey,user});render()},'decline-member':async user=>{await mutate('reject',{id:groupKey,user});render()},
  proposal:proposalForm,'clear-admin':()=>{adminFilter='';render()},
  'delete-event':id=>showDialog('Delete event?',actionForm('delete-event','<p>The event will be hidden from the catalogue.</p>','Delete event',id)),
@@ -227,7 +385,7 @@ const actions={
     ['Organiser',person(e.owner)?.name],['Association',e.association],['Campus',campus(e.university)?.[1]],
     ['Venue',e.venue],['Starts',e.starts?new Date(e.starts).toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur'}):''],
     ['Ends',e.ends?new Date(e.ends).toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur'}):''],
-    ['Registration deadline',e.deadline],['Eligibility',e.eligibility],['Contact',e.contact],
+    ['Eligibility',e.eligibility],['Contact',e.contact],
     ['Fee','RM '+(e.fee||0)],['Capacity',e.capacity],['Status',e.status]
   ];
   const proposal=e.fileKey
@@ -244,9 +402,22 @@ const actions={
  'approve-proposal':id=>showDialog('Approve proposal',actionForm('decision','<input type="hidden" name="status" value="Published">','Approve and publish',id)),
  'decline-proposal':id=>showDialog('Decline proposal',actionForm('decision','<input type="hidden" name="status" value="Rejected">'+field('Reason',input('reason','','required maxlength="400"')),'Decline',id))
 };
-document.addEventListener('click',async ev=>{const n=ev.target.closest('[data-nav]');if(n){ev.preventDefault();if(n.dataset.nav==='profile')actions['my-profile']();else resetTab(n.dataset.nav);return}const b=ev.target.closest('[data-action]');if(!b||b.disabled)return;const fn=actions[b.dataset.action];if(!fn)return;b.disabled=true;try{await fn(b.dataset.id,b)}catch(e){toast(e.message)}finally{b.disabled=false}});
+document.addEventListener('click',async ev=>{const n=ev.target.closest('[data-nav]');if(n){ev.preventDefault();closeDrawer();resetTab(n.dataset.nav);return}const b=ev.target.closest('[data-action]');if(!b||b.disabled)return;const fn=actions[b.dataset.action];if(!fn)return;b.disabled=true;try{await fn(b.dataset.id,b)}catch(e){toast(e.message)}finally{b.disabled=false}});
+document.addEventListener('keydown',ev=>{
+ if(activeGuide){
+  if(ev.key==='Escape'){ev.preventDefault();finishGuide();return}
+  if(ev.key==='Tab'){
+   const focusable=[...activeGuide.layer.querySelectorAll('.guide-card button:not([disabled])')],first=focusable[0],last=focusable.at(-1);
+   if(ev.shiftKey&&document.activeElement===first){ev.preventDefault();last.focus()}
+   else if(!ev.shiftKey&&document.activeElement===last){ev.preventDefault();first.focus()}
+  }
+  return;
+ }
+ if(ev.key==='Escape'&&document.body.classList.contains('drawer-open'))closeDrawer();
+});
+window.addEventListener('resize',positionGuide,{passive:true});
 document.addEventListener('change',ev=>{const t=ev.target;if(t.name==='state'&&dialog.open){const u=t.form.elements.university;u.innerHTML=opts([['','All universities'],...campuses.filter(c=>!t.value||c[2]===t.value).map(c=>[c[0],c[1]])],'');return}
- if(t.dataset.cal)calendar[t.dataset.cal]=t.type==='checkbox'?t.checked:t.value;else if(t.id==='campus-choice')campusCode=t.value;else if(t.id==='campus-period')campusPeriod=t.value;else if(t.id==='team-filter')categoryFilter=t.value;else if(t.id==='admin-filter')adminFilter=t.value;else return;render()});
+ if(t.dataset.cal)calendar[t.dataset.cal]=t.type==='checkbox'?t.checked:t.value;else if(t.id==='team-filter')categoryFilter=t.value;else if(t.id==='admin-filter')adminFilter=t.value;else return;render()});
 document.addEventListener('input',ev=>{if(ev.target.id==='event-search'){filters.search=ev.target.value;const pos=ev.target.selectionStart;render();const s=document.getElementById('event-search');s.focus();s.setSelectionRange(pos,pos)}});
 document.addEventListener('submit',async ev=>{const f=ev.target,op=f.dataset.op||(f.dataset.form==='proposal'?'post':'');if(!op)return;ev.preventDefault();const submit=f.querySelector('button:not([type]),[type=submit]');if(submit.disabled)return;submit.disabled=true;const b=Object.fromEntries(new FormData(f));b.id=f.dataset.id||'';
  try{if(op==='filters'){Object.assign(filters,b);if(b.university)campusCode=b.university;else if(b.state)campusCode=campuses.find(c=>c[2]===b.state)[0];dialog.close();render();return}
@@ -254,11 +425,27 @@ document.addEventListener('submit',async ev=>{const f=ev.target,op=f.dataset.op|
  if(op==='achievement'){b.certificate=await upload(b.proof,'certificate');delete b.proof}
  if(op==='post'){b.qrKey=await upload(b.qr,'qr');b.fileKey=await upload(b.paper,'paper');b.paper=b.paper.name;delete b.qr}
  if(op==='message')b.recipient=b.id;
- const result=await mutate(op,b);dialog.close();render();if(op==='profile-photo')toast('Profile photo updated.');if(op==='profile')actions['public-profile'](b.id);if(op==='host')teamRoute('group',result.id);if(op==='message')messages(b.recipient);if(op==='post')toast(data.me.role==='admin'?'Event saved.':'Proposal submitted. See My Organized Programs for its review status.');
+ const result=await mutate(op,b);if(dialog.open)dialog.close();render();if(op==='profile-photo')toast('Profile photo updated.');if(op==='register')toast(result.status==='Waitlisted'?'The event is full. You are on the waitlist.':'Registration recorded in My Events.');if(op==='profile'&&data.me.role!=='admin')actions['public-profile'](b.id);if(op==='profile'&&data.me.role==='admin')toast('User updated.');if(op==='host')teamRoute('group',result.id);if(op==='join'){if(groupView==='group'&&groupKey===b.id)render();else teamRoute('group',b.id);toast('Your team request was sent.')}if(op==='team-message')toast('Message sent to your team.');if(op==='message')messages(b.recipient);if(op==='post')toast(data.me.role==='admin'?'Event saved.':'Proposal submitted. See My Organized Programs for its review status.');
  }catch(e){const err=f.querySelector('[data-error]');if(err)err.textContent=e.message;else toast(e.message)}finally{submit.disabled=false}});
-window.addEventListener('hashchange',render);
-window.addEventListener('popstate',render);
-async function boot(){try{await refresh()}catch(e){main.innerHTML='<section class="panel stack"><h1>Eventually.</h1><p>'+esc(e.message)+'</p><a class="btn" href="/login" target="_top">Sign in</a><button class="btn" id="retry">Try again</button></section>';document.querySelector('#retry').onclick=boot}}
+window.addEventListener('hashchange',()=>{closeDrawer();render()});
+window.addEventListener('popstate',()=>{closeDrawer();render()});
+const skeletonShape=kind=>'<div class="skeleton-shape '+kind+'"></div>';
+const skeletonIntro=(withCount=false)=>'<div class="sk-intro"><div class="sk-intro-copy">'+skeletonShape('sk-title')+skeletonShape('sk-copy')+'</div>'+(withCount?skeletonShape('sk-countbox'):'')+'</div>';
+const skeletonToolbar=()=>'<div class="sk-toolbar">'+skeletonShape('sk-control')+skeletonShape('sk-control')+skeletonShape('sk-control wide')+skeletonShape('sk-control search')+'</div>';
+const skeletonRows=(count=4)=>'<div class="sk-list">'+Array.from({length:count},()=>'<div class="sk-list-row skeleton-shape"><div class="skeleton-shape sk-avatar"></div><div class="sk-list-lines">'+skeletonShape('sk-copy')+skeletonShape('sk-copy short')+'</div><div class="skeleton-shape sk-list-action"></div></div>').join('')+'</div>';
+const skeletonCards=(count=3)=>'<div class="sk-event-grid">'+Array.from({length:count},()=>'<article class="sk-event-card"><div class="skeleton-shape sk-event-poster"></div><div class="sk-card-body">'+skeletonShape('sk-title')+skeletonShape('sk-copy')+skeletonShape('sk-copy short')+'</div></article>').join('')+'</div>';
+function loadingSkeleton(){
+ const page=route();let body='';
+ if(page==='calendar')body=skeletonIntro()+skeletonToolbar()+'<div class="sk-calendar-grid">'+Array.from({length:49},(_,i)=>skeletonShape(i<7?'sk-weekday':'sk-day')).join('')+'</div>';
+ else if(page==='event')body=skeletonIntro()+'<div class="sk-toolbar">'+skeletonShape('sk-control')+skeletonShape('sk-control')+'</div><div class="skeleton-shape sk-profile-panel"></div>';
+ else if(page==='teams')body=skeletonIntro()+skeletonToolbar()+skeletonRows(4);
+ else if(page==='registrations'||page==='admin')body=skeletonIntro()+skeletonToolbar()+skeletonRows(4);
+ else if(page==='profile')body=skeletonIntro()+skeletonToolbar()+'<div class="skeleton-shape sk-profile-panel"></div>'+skeletonRows(2);
+ else body=skeletonIntro(true)+'<div class="sk-stats">'+Array.from({length:4},()=>skeletonShape('sk-stat')).join('')+'</div>'+skeletonToolbar()+skeletonShape('sk-map-panel')+skeletonCards(3);
+ main.setAttribute('aria-busy','true');
+ main.innerHTML='<div class="loading-state" role="status" aria-live="polite"><span class="visually-hidden">Loading page content…</span><div class="skeleton-page" aria-hidden="true">'+body+'</div></div>';
+}
+async function boot(){loadingSkeleton();try{await refresh()}catch(e){main.removeAttribute('aria-busy');main.innerHTML='<section class="panel stack"><h1>Eventually.</h1><p>'+esc(e.message)+'</p><a class="btn" href="/login" target="_top">Sign in</a><button class="btn" id="retry">Try again</button></section>';document.querySelector('#retry').onclick=boot}}
 boot();
-async function syncVisible(){if(!data||document.hidden||dialog.open||document.activeElement?.matches('input,select,textarea'))return;try{const old=JSON.stringify(data);await refresh(false);if(old!==JSON.stringify(data))render()}catch{/* Retain the last loaded view until the next request. */}}
+async function syncVisible(){const notificationsOpen=dialog.open&&dialog.querySelector('#dialog-title')?.textContent==='Notifications';if(!data||document.hidden||(dialog.open&&!notificationsOpen)||document.activeElement?.matches('input,select,textarea'))return;try{const old=JSON.stringify(data);await refresh(false);if(old!==JSON.stringify(data)){render();if(notificationsOpen)showDialog('Notifications',notificationsContent())}}catch{/* Retain the last loaded view until the next request. */}}
 window.addEventListener('focus',syncVisible);setInterval(syncVisible,15000);
