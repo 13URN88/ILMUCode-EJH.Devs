@@ -462,7 +462,7 @@ class SupabaseEvents(SupabaseService):
         event_id = str(old["event_id"]) if old else str(uuid4())
         profile = self.one("SELECT display_name FROM public.profiles WHERE user_id=%s", owner_id)
         owner_name = profile["display_name"] if profile else ""
-        self.db.execute(
+        saved = self.one(
             "INSERT INTO public.events (event_id,title,description,campus_code,category_name,event_date,"
             "registration_deadline,event_time,venue,association,capacity,occupied,fee,eligibility,contact,status,"
             "owner_user_id,organiser_name,event_end_at,registration_url,qr_file_id,proposal_file_id) "
@@ -473,12 +473,14 @@ class SupabaseEvents(SupabaseService):
             "association=excluded.association,capacity=excluded.capacity,fee=excluded.fee,eligibility=excluded.eligibility,"
             "contact=excluded.contact,status=excluded.status,event_end_at=excluded.event_end_at,"
             "registration_url=excluded.registration_url,qr_file_id=excluded.qr_file_id,"
-            "proposal_file_id=excluded.proposal_file_id,deleted_at=NULL",
-            (event_id, data["title"], data["description"], data["university"], data["category"], starts.date(),
-             starts.date(), starts.time(), data["venue"], data["association"], capacity, fee, data.get("eligibility", ""),
-             data.get("contact", ""), status, owner_id, owner_name, ends.replace(tzinfo=MYT), registration,
-             qr_id, paper_id),
+            "proposal_file_id=excluded.proposal_file_id "
+            "WHERE events.deleted_at IS NULL RETURNING event_id",
+            event_id, data["title"], data["description"], data["university"], data["category"], starts.date(),
+            starts.date(), starts.time(), data["venue"], data["association"], capacity, fee, data.get("eligibility", ""),
+            data.get("contact", ""), status, owner_id, owner_name, ends.replace(tzinfo=MYT), registration,
+            qr_id, paper_id,
         )
+        require(saved, "Event unavailable.", 404)
         if qr_id:
             self.db.execute("UPDATE public.eventually_files SET event_id=%s WHERE file_id=%s", (event_id, qr_id))
         if paper_id:
@@ -498,7 +500,9 @@ class SupabaseEvents(SupabaseService):
         reason = str(b.get("reason", "") or "").strip()[:400]
         require(b["status"] != "Rejected" or reason, "Enter a reason for declining.")
         profile = self.one("SELECT display_name FROM public.profiles WHERE user_id=%s", _uuid(self.actor.id))
-        self.db.execute("UPDATE public.events SET status=%s WHERE event_id=%s", (b["status"], b["id"]))
+        updated = self.one("UPDATE public.events SET status=%s WHERE event_id=%s AND deleted_at IS NULL "
+                           "RETURNING event_id", b["status"], b["id"])
+        require(updated, "Event unavailable.", 404)
         self.db.execute(
             "INSERT INTO public.event_history (event_id, action, actor_user_id, actor_name, reason) "
             "VALUES (%s,%s,%s,%s,%s)",
@@ -509,8 +513,9 @@ class SupabaseEvents(SupabaseService):
 
     def delete(self, b):
         require(self.actor.admin, "Admin access required.", 403)
-        self.event(b["id"])
-        self.db.execute("UPDATE public.events SET deleted_at=now() WHERE event_id=%s", (b["id"],))
+        deleted = self.one("UPDATE public.events SET deleted_at=now() WHERE event_id=%s AND deleted_at IS NULL "
+                           "RETURNING event_id", b["id"])
+        require(deleted, "Event unavailable.", 404)
 
 
 class SupabaseParticipation(SupabaseService):
@@ -802,6 +807,39 @@ class SupabaseTeams(SupabaseService):
 
 
 class SupabaseProfiles(SupabaseService):
+    def delete(self, b):
+        from psycopg import IntegrityError
+
+        require(self.actor.admin, "Admin access required.", 403)
+        target = _uuid(b.get("id"), "Choose a user to delete.")
+        actor = _uuid(self.actor.id)
+        require(target != actor, "You cannot delete your own account.", 403)
+
+        profiles = {row["user_id"]: row["role"] for row in self.rows(
+            "SELECT user_id, role FROM public.profiles WHERE role='admin' OR user_id=%s ORDER BY user_id FOR UPDATE",
+            target,
+        )}
+        require(profiles.get(actor) == "admin", "Admin access required.", 403)
+        require(target in profiles, "User unavailable.", 404)
+
+        try:
+            for statement in (
+                "UPDATE public.events SET owner_user_id=NULL WHERE owner_user_id=%s",
+                "UPDATE public.event_history SET actor_user_id=NULL WHERE actor_user_id=%s",
+                "DELETE FROM public.user_sessions WHERE user_id=%s",
+                "DELETE FROM public.bookmarks WHERE user_id=%s",
+                "DELETE FROM public.registrations WHERE user_id=%s",
+                "DELETE FROM public.notifications WHERE user_id=%s",
+                "DELETE FROM public.eventually_achievements WHERE user_id=%s",
+                "DELETE FROM public.profiles WHERE user_id=%s",
+            ):
+                self.db.execute(statement, (target,))
+            deleted = self.one("DELETE FROM auth.users WHERE id=%s RETURNING id", target)
+            require(deleted, "User unavailable.", 404)
+        except IntegrityError as exc:
+            logger.warning("Account deletion was blocked by a database constraint (%s).", exc.diag.constraint_name)
+            raise AppError("This account could not be deleted because it still has linked records.", 409) from exc
+
     def change_photo(self, b):
         require(not b.get("id") or str(b["id"]) == self.actor.id, "Access denied.", 403)
         file_id = self.owned_file(b.get("avatar_url"), "avatar")
@@ -921,6 +959,7 @@ class SupabaseFiles(SupabaseService):
 SUPABASE_OPERATIONS = {
     "profile": (SupabaseProfiles, "edit"),
     "profile-photo": (SupabaseProfiles, "change_photo"),
+    "delete-user": (SupabaseProfiles, "delete"),
     "theme": (SupabaseProfiles, "theme"),
     "message": (SupabaseProfiles, "message"),
     "read": (SupabaseProfiles, "read"),

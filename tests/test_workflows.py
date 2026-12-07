@@ -67,6 +67,37 @@ class WorkflowTests(unittest.TestCase):
         self.act("student", "profile-photo", 403, id=host_id, avatar_url=first)
         self.act("host", "profile-photo", 400, avatar_url=second)
 
+    def test_admin_can_delete_another_account_and_revoke_its_session(self):
+        host = self.state("host")["me"]["id"]
+        admin = self.state("admin")["me"]["id"]
+        self.act("student", "delete-user", 403, id=host)
+        self.act("admin", "delete-user", 403, id=admin)
+        self.act("host", "host", event="event-7", capacity=2, name="Team", mode="open")
+        self.act("host", "message", recipient=self.state("student")["me"]["id"], body="Hello!")
+        self.upload("host", "avatar", "image/png")
+
+        self.act("admin", "delete-user", id=host)
+        self.assertNotIn(host, {profile["id"] for profile in self.state("admin")["profiles"]})
+        self.assertFalse(any(team["host_id"] == host for team in self.state("student")["teams"]))
+        self.assertEqual(self.state("student")["messages"], [])
+        self.assertEqual(self.clients["host"].get("/api/state").status_code, 401)
+        login = self.clients["host"].post(
+            "/login", headers=self.origin, data={"usertag": "host", "password": "Only-for-this-test!"},
+        )
+        self.assertEqual(login.status_code, 401)
+        self.act("admin", "delete-user", 404, id=host)
+
+    def test_deleted_catalog_event_disappears_for_admin_and_students(self):
+        event = next(event for event in self.state("student")["events"] if event["owner"] is None)
+        self.act("student", "track", id=event["id"])
+        self.act("admin", "delete-event", id=event["id"])
+
+        for user in ("admin", "student"):
+            state = self.state(user)
+            self.assertNotIn(event["id"], {item["id"] for item in state["events"]})
+            self.assertNotIn(event["id"], {record["event_id"] for record in state["participation"]})
+        self.act("admin", "post", 404, id=event["id"])
+
     def test_teams_profiles_and_messaging(self):
         user = self.state("student")["me"]["id"]
         host = self.state("host")["me"]["id"]

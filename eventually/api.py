@@ -25,7 +25,8 @@ from .supabase_backend import (
 
 # The frontend's existing operation names are the API contract.
 OPERATIONS = {
-    Profiles: {"profile": "edit", "profile-photo": "change_photo", "theme": "theme", "message": "message", "read": "read"},
+    Profiles: {"profile": "edit", "profile-photo": "change_photo", "delete-user": "delete",
+               "theme": "theme", "message": "message", "read": "read"},
     Events: {"post": "post", "decision": "decision", "delete-event": "delete"},
     Participation: {"track": "track", "register": "register", "untrack": "untrack", "validate": "validate",
                     "attendance": "record", "achievement": "record"},

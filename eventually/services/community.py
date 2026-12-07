@@ -54,6 +54,30 @@ class Teams(Service):
 
 
 class Profiles(Service):
+    def delete(self, b):
+        require(self.actor.admin, "Admin access required.", 403)
+        target = b.get("id")
+        require(isinstance(target, str) and target, "Choose a user to delete.")
+        require(target != self.actor.id, "You cannot delete your own account.", 403)
+        require(self.one("SELECT id FROM users WHERE id=?", target), "User unavailable.", 404)
+
+        for statement in (
+            "UPDATE events SET created_by=NULL WHERE created_by=?",
+            "UPDATE event_participation SET verified_by=NULL WHERE verified_by=?",
+            "DELETE FROM team_members WHERE team_id IN (SELECT id FROM teams WHERE host_id=?)",
+            "DELETE FROM team_members WHERE user_id=?",
+            "DELETE FROM teams WHERE host_id=?",
+            "DELETE FROM messages WHERE sender_id=?1 OR recipient_id=?1",
+            "DELETE FROM event_participation WHERE user_id=?",
+            "DELETE FROM notifications WHERE user_id=?",
+            "DELETE FROM credentials WHERE user_id=?",
+            "DELETE FROM sessions WHERE user_id=?",
+            "DELETE FROM file_contents WHERE id IN (SELECT id FROM files WHERE owner=?)",
+            "DELETE FROM files WHERE owner=?",
+            "DELETE FROM users WHERE id=?",
+        ):
+            self.db.execute(statement, (target,))
+
     def change_photo(self, b):
         require(not b.get("id") or b["id"] == self.actor.id, "Access denied.", 403)
         avatar = b.get("avatar_url")

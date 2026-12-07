@@ -138,7 +138,24 @@ function motionSettings(){
 }
 async function request(path,options){const res=await fetch(path,{...options,cache:'no-store'});let payload;try{payload=await res.json()}catch{throw Error('Your session may have expired. Reload and sign in again.')}if(!res.ok)throw Error(payload.error||'Request failed.');return payload}
 async function refresh(draw=true){const version=++loadNumber;const next=await request('/api/state');if(version!==loadNumber)return;next.me.theme=next.me.theme==='light'?'light':'dark';data=next;restoreCalendar(data.me.id);state={events:data.events,registrations:Object.fromEntries(myParticipation().map(p=>[p.event_id,true]))};if(draw)render()}
-async function mutate(op,body={}){const result=await request('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,op})});await refresh(false);if(result.warning)toast(result.warning);return result}
+async function mutate(op,body={}){
+ const result=await request('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,op})});
+ if(op==='delete-event'){
+  data.events=data.events.filter(event=>event.id!==body.id);
+  data.participation=data.participation.filter(record=>record.event_id!==body.id);
+  state.events=data.events;
+  delete state.registrations[body.id];
+ }else if(op==='delete-user'){
+  data.profiles=data.profiles.filter(profile=>profile.id!==body.id);
+ }
+ if(op==='delete-event'||op==='delete-user'){
+  void refresh().catch(()=>{/* Keep the confirmed deletion reflected until the next refresh. */});
+ }else{
+  await refresh(false);
+ }
+ if(result.warning)toast(result.warning);
+ return result;
+}
 async function upload(f,kind){if(!f?.size)return '';return (await request('/api/upload?kind='+kind,{method:'POST',headers:{'Content-Type':f.type,'X-File-Name':encodeURIComponent(f.name)},body:f})).id}
 function setDrawer(open){
  document.body.classList.toggle('drawer-open',open);
@@ -154,6 +171,7 @@ function resetTab(page){
  closeDrawer();
  if(dialog.open)dialog.close();history.pushState(null,'',location.pathname+'#'+page);
  render();main.focus();window.scrollTo(0,0);
+ if(page==='discover'||page==='calendar')void syncVisible();
 }
 function render(){
  if(!data)return;main.removeAttribute('aria-busy');mapCleanup();mapCleanup=()=>{};
@@ -278,7 +296,22 @@ function profileBody(p,own=false){
 function profilePage(){
  const me=data.me;main.innerHTML=pageTitle('Profile',me.name,'<div class="actions">'+button('Edit profile','edit-profile',me.id)+button('Change profile photo','change-photo')+button('Preview public profile','public-profile',me.id)+button('Print profile and history','print')+'</div>')+'<div class="stack">'+(!me.updated_at?'<p class="note no-print">Complete your profile so team hosts can see your university and skills.</p>':'')+profileBody(me,true)+'</div>';
 }
-function editProfile(id){const p=person(id),admin=data.me.role==='admin';const email=admin?field('Email',input('email',p.email||'','type="email" disabled')):'';const role=admin&&p.id!==data.me.id?field('Account role','<select name="role">'+opts(['student','admin'],p.role)+'</select>'):'';showDialog(admin?'Manage user':'Edit profile',actionForm('profile',email+role+field('Name',input('name',p.name,'required maxlength="90"'))+field('University','<select name="university" required>'+opts([['','Select university'],...nations],p.university)+'</select>')+(admin&&p.id!==data.me.id?'':field('Photo (PNG or JPEG, up to 2 MB)','<input type="file" name="photo" accept="image/png,image/jpeg">'))+field('LinkedIn (optional)',input('linkedin_url',p.linkedin_url,'type="url"'))+field('Interests',input('interests',p.interests))+field('Skills',input('skills',p.skills))+field('Portfolio',input('portfolio',p.portfolio))+field('Profile visibility','<select name="portfolio_visible">'+opts([['true','Visible to other students'],['false','Private']],String(p.portfolio_visible))+'</select>'),'Save changes',id))}
+function editProfile(id){
+ const p=person(id),admin=data.me.role==='admin';
+ if(!p)return;
+ const managingOtherUser=admin&&p.id!==data.me.id;
+ const email=admin?field('Email',input('email',p.email||'','type="email" disabled')):'';
+ const role=managingOtherUser?field('Account role','<select name="role">'+opts(['student','admin'],p.role)+'</select>'):'';
+ const form=actionForm('profile',email+role+field('Name',input('name',p.name,'required maxlength="90"'))
+  +field('University','<select name="university" required>'+opts([['','Select university'],...nations],p.university)+'</select>')
+  +(managingOtherUser?'':field('Photo (PNG or JPEG, up to 2 MB)','<input type="file" name="photo" accept="image/png,image/jpeg">'))
+  +field('LinkedIn (optional)',input('linkedin_url',p.linkedin_url,'type="url"'))+field('Interests',input('interests',p.interests))
+  +field('Skills',input('skills',p.skills))+field('Portfolio',input('portfolio',p.portfolio))
+  +field('Profile visibility','<select name="portfolio_visible">'+opts([['true','Visible to other students'],['false','Private']],String(p.portfolio_visible))+'</select>'),
+  'Save changes',id);
+ const deleteButton=managingOtherUser?'<div class="actions">'+button('Delete user','delete-user',id,'danger')+'</div>':'';
+ showDialog(admin?'Manage user':'Edit profile',form+deleteButton);
+}
 const memberRows=t=>data.members.filter(m=>m.team_id===t.id&&m.status==='approved');
 const membership=t=>data.members.find(m=>m.team_id===t.id&&m.user_id===data.me.id);
 const currentTeamForEvent=(eventId,exclude='')=>data.teams.find(t=>t.event_id===eventId&&t.id!==exclude&&membership(t)?.status==='approved');
@@ -312,8 +345,8 @@ function hostForm(id){return actionForm('host','<input type="hidden" name="event
 function messages(id){const p=person(id);if(!p)return;const thread=data.messages.filter(m=>m.sender_id===id||m.recipient_id===id);showDialog('Messages · '+p.name,thread.map(m=>row(heading(person(m.sender_id)?.name,m.body))).join('')+actionForm('message',field('Message','<textarea required maxlength="1000" name="body"></textarea>'),'Send',id))}
 function notificationsContent(){if(data.me.role==='admin')return section('Updates',empty('No administrator requests are available.'));const senders=[...new Set(data.messages.map(m=>m.sender_id===data.me.id?m.recipient_id:m.sender_id))];return section('Updates',data.notes.map(x=>row(heading(x.message,x.created_at+' UTC'))).join('')||empty('No notifications yet.'))+section('Inbox',senders.map(id=>button(esc(person(id)?.name),'message',id)).join('')||empty('No messages yet.'))}
 function adminProposalsPage(){
- const proposals=state.events.filter(e=>e.owner&&(!adminFilter||e.status===adminFilter)).sort(byDate).map(e=>row(heading(e.title,[person(e.owner)?.name,dateText(e.date),e.university].filter(Boolean).join(' - '))+status(e.status),button('Review details','review',e.id)+button('Edit proposal','proposal',e.id)+button('Delete event','delete-event',e.id))).join('');
- main.innerHTML=pageTitle('Student Event Proposals','Review event proposals submitted by students.')+'<div class="stack"><div class="toolbar"><select id="admin-filter" aria-label="Proposal status">'+opts([['','All statuses'],'Submitted','Needs amendments','Published','Rejected'],adminFilter)+'</select>'+button('Clear filter','clear-admin')+'</div>'+section('Proposals',proposals||empty('No student event proposals match this status.'))+'</div>';
+ const proposals=state.events.filter(e=>!adminFilter||e.status===adminFilter).sort(byDate).map(e=>row(heading(e.title,[person(e.owner)?.name,dateText(e.date),e.university].filter(Boolean).join(' - '))+status(e.status),button('Review details','review',e.id)+button('Edit proposal','proposal',e.id)+button('Delete event','delete-event',e.id))).join('');
+ main.innerHTML=pageTitle('Events and Proposals','Review proposals and manage published events.')+'<div class="stack"><div class="toolbar"><select id="admin-filter" aria-label="Event status">'+opts([['','All statuses'],'Submitted','Needs amendments','Published','Rejected'],adminFilter)+'</select>'+button('Clear filter','clear-admin')+'</div>'+section('Events',proposals||empty('No events match this status.'))+'</div>';
 }
 function adminTeamsPage(){
  if(groupView==='group'){
@@ -372,13 +405,19 @@ const actions={
   field('Photo (PNG or JPEG, up to 2 MB)','<input type="file" name="photo" accept="image/png,image/jpeg" required>'),
   'Save photo')),
  'edit-profile':editProfile,'public-profile':id=>{const p=person(id);if(p)showDialog('Public profile',profileBody(p))},
+ 'delete-user':id=>{
+  const p=person(id);
+  if(data.me.role!=='admin'||!p||id===data.me.id)return;
+  showDialog('Delete user?',actionForm('delete-user','<p>Permanently delete '+esc(p.name)+' and remove their access?</p>'
+   +button('Back to user settings','edit-profile',id),'Delete user',id));
+ },
  group:id=>teamRoute('group',id),mine:()=>teamRoute('mine'),'teams-home':()=>teamRoute(''),'event-teams':id=>teamRoute('event',id),
  'clear-team':()=>{categoryFilter='';render()},host:id=>{if(data.me.role==='admin'){toast('Administrators cannot host teams.');return}teamRoute(id?'host':'host-select',id||'')},message:messages,
  'request-join':id=>{const t=data.teams.find(team=>team.id===id);if(t)showDialog('Request to join '+t.name,actionForm('join',field('Message to host','<textarea name="body" required maxlength="850" placeholder="Tell the host why you would like to join"></textarea>'),'Send request',id))},
  join:async id=>{await mutate('join',{id});render();toast('You joined the team.')},leave:async id=>{await mutate('leave',{id});render()},
  'accept-member':async user=>{await mutate('approve',{id:groupKey,user});render()},'decline-member':async user=>{await mutate('reject',{id:groupKey,user});render()},
  proposal:proposalForm,'clear-admin':()=>{adminFilter='';render()},
- 'delete-event':id=>showDialog('Delete event?',actionForm('delete-event','<p>The event will be hidden from the catalogue.</p>','Delete event',id)),
+ 'delete-event':id=>showDialog('Delete event?',actionForm('delete-event','<p>This removes the event from Discover, Calendar and saved events.</p>','Delete event',id)),
  review:id=>{
   const e=eventById(id);
   const rows=[
@@ -425,7 +464,10 @@ document.addEventListener('submit',async ev=>{const f=ev.target,op=f.dataset.op|
  if(op==='achievement'){b.certificate=await upload(b.proof,'certificate');delete b.proof}
  if(op==='post'){b.qrKey=await upload(b.qr,'qr');b.fileKey=await upload(b.paper,'paper');b.paper=b.paper.name;delete b.qr}
  if(op==='message')b.recipient=b.id;
- const result=await mutate(op,b);if(dialog.open)dialog.close();render();if(op==='profile-photo')toast('Profile photo updated.');if(op==='register')toast(result.status==='Waitlisted'?'The event is full. You are on the waitlist.':'Registration recorded in My Events.');if(op==='profile'&&data.me.role!=='admin')actions['public-profile'](b.id);if(op==='profile'&&data.me.role==='admin')toast('User updated.');if(op==='host')teamRoute('group',result.id);if(op==='join'){if(groupView==='group'&&groupKey===b.id)render();else teamRoute('group',b.id);toast('Your team request was sent.')}if(op==='team-message')toast('Message sent to your team.');if(op==='message')messages(b.recipient);if(op==='post')toast(data.me.role==='admin'?'Event saved.':'Proposal submitted. See My Organized Programs for its review status.');
+ const result=await mutate(op,b);if(dialog.open)dialog.close();render();
+ if(op==='delete-user')toast('User deleted.');
+ if(op==='delete-event')toast('Event removed from Discover and Calendar.');
+ if(op==='profile-photo')toast('Profile photo updated.');if(op==='register')toast(result.status==='Waitlisted'?'The event is full. You are on the waitlist.':'Registration recorded in My Events.');if(op==='profile'&&data.me.role!=='admin')actions['public-profile'](b.id);if(op==='profile'&&data.me.role==='admin')toast('User updated.');if(op==='host')teamRoute('group',result.id);if(op==='join'){if(groupView==='group'&&groupKey===b.id)render();else teamRoute('group',b.id);toast('Your team request was sent.')}if(op==='team-message')toast('Message sent to your team.');if(op==='message')messages(b.recipient);if(op==='post')toast(data.me.role==='admin'?'Event saved.':'Proposal submitted. See My Organized Programs for its review status.');
  }catch(e){const err=f.querySelector('[data-error]');if(err)err.textContent=e.message;else toast(e.message)}finally{submit.disabled=false}});
 window.addEventListener('hashchange',()=>{closeDrawer();render()});
 window.addEventListener('popstate',()=>{closeDrawer();render()});
@@ -448,4 +490,6 @@ function loadingSkeleton(){
 async function boot(){loadingSkeleton();try{await refresh()}catch(e){main.removeAttribute('aria-busy');main.innerHTML='<section class="panel stack"><h1>Eventually.</h1><p>'+esc(e.message)+'</p><a class="btn" href="/login" target="_top">Sign in</a><button class="btn" id="retry">Try again</button></section>';document.querySelector('#retry').onclick=boot}}
 boot();
 async function syncVisible(){const notificationsOpen=dialog.open&&dialog.querySelector('#dialog-title')?.textContent==='Notifications';if(!data||document.hidden||(dialog.open&&!notificationsOpen)||document.activeElement?.matches('input,select,textarea'))return;try{const old=JSON.stringify(data);await refresh(false);if(old!==JSON.stringify(data)){render();if(notificationsOpen)showDialog('Notifications',notificationsContent())}}catch{/* Retain the last loaded view until the next request. */}}
-window.addEventListener('focus',syncVisible);setInterval(syncVisible,15000);
+window.addEventListener('focus',syncVisible);
+document.addEventListener('visibilitychange',syncVisible);
+setInterval(syncVisible,15000);
