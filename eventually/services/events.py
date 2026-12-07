@@ -45,8 +45,10 @@ class Events(Service):
     def post(self, b):
         old = self.event(b["id"]) if b.get("id") else None
         if old:
-            require(self.actor.admin or (old["created_by"] == self.actor.id and old["status"] == "Needs amendments"),
-                    "This proposal cannot be edited.", 403)
+            admin_edit = self.actor.admin and old["status"] in {"Published", "Approved"}
+            student_edit = (not self.actor.admin and old["created_by"] == self.actor.id and
+                            old["status"] == "Needs amendments")
+            require(admin_edit or student_edit, "This proposal cannot be edited.", 403)
         previous = json.loads(old["data"]) if old else {}
         data = previous.copy()
         for key in ("title","university","category","association","venue","date","time",

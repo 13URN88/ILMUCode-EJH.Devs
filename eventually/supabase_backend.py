@@ -418,8 +418,10 @@ class SupabaseEvents(SupabaseService):
     def post(self, b):
         old = self.event(b["id"]) if b.get("id") else None
         if old:
-            require(self.actor.admin or (str(old["owner_user_id"]) == self.actor.id and
-                    old["status"] == "Needs amendments"), "This proposal cannot be edited.", 403)
+            admin_edit = self.actor.admin and old["status"] in {"Published", "Approved"}
+            student_edit = (not self.actor.admin and str(old["owner_user_id"]) == self.actor.id and
+                            old["status"] == "Needs amendments")
+            require(admin_edit or student_edit, "This proposal cannot be edited.", 403)
         previous = {}
         if old:
             previous = {
@@ -479,11 +481,12 @@ class SupabaseEvents(SupabaseService):
         owner_name = profile["display_name"] if profile else ""
         saved = self.one(
             "INSERT INTO public.events (event_id,title,description,campus_code,category_name,event_date,"
-            "registration_deadline,event_time,venue,association,capacity,occupied,fee,eligibility,contact,status,"
+            "event_end_date,event_end_time,registration_deadline,event_time,venue,association,capacity,occupied,fee,eligibility,contact,status,"
             "owner_user_id,organiser_name,event_end_at,registration_url,qr_file_id,proposal_file_id) "
-            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,0,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,0,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
             "ON CONFLICT (event_id) DO UPDATE SET title=excluded.title,description=excluded.description,"
             "campus_code=excluded.campus_code,category_name=excluded.category_name,event_date=excluded.event_date,"
+            "event_end_date=excluded.event_end_date,event_end_time=excluded.event_end_time,"
             "registration_deadline=excluded.registration_deadline,event_time=excluded.event_time,venue=excluded.venue,"
             "association=excluded.association,capacity=excluded.capacity,fee=excluded.fee,eligibility=excluded.eligibility,"
             "contact=excluded.contact,organiser_name=excluded.organiser_name,"
@@ -492,7 +495,7 @@ class SupabaseEvents(SupabaseService):
             "proposal_file_id=excluded.proposal_file_id "
             "WHERE events.deleted_at IS NULL RETURNING event_id",
             event_id, data["title"], data["description"], data["university"], data["category"], starts.date(),
-            registration_cutoff(starts).date(), starts.time(), data["venue"], data["association"], capacity, fee,
+            ends.date(), ends.time(), registration_cutoff(starts).date(), starts.time(), data["venue"], data["association"], capacity, fee,
             data.get("eligibility", ""), data["contact"], status, owner_id, data["organiser_name"] or owner_name,
             ends.replace(tzinfo=MYT), registration,
             qr_id, paper_id,

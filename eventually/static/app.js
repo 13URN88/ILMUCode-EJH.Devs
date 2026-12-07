@@ -57,6 +57,7 @@ function toast(message){
 }
 function go(page){if(route()===page)render();else location.hash=page;}
 function showDialog(title,body){
+  dialog.classList.remove('proposal-review-dialog');
   dialog.innerHTML='<div class="row dialog-head"><h2 id="dialog-title">'+esc(title)+'</h2>'+button('Close','close','','compact')+'</div>'+body;
   if(!dialog.open)dialog.showModal();
 }
@@ -105,7 +106,9 @@ async function proposalForm(id){
   +sessionWarning
   +'<p class="note">Registration closes 2 minutes before the event starts.</p><div class="fields">'
   +field('Event title',input('title',old.title,'required maxlength="90"'),true)
-  +field('University','<select name="university">'+opts(nations,old.university||data.me.university)+'</select>')
+  +field(student?'Student organiser name (required)':'Student organiser name',input('organiser_name',old.organiser_name,'autocomplete="name" placeholder="Enter full name" maxlength="90"'+organiserRequired),true)
+  +field(student?'Student organiser contact number (Malaysia, required)':'Student organiser contact number (Malaysia)',input('contact',old.contact,'type="tel" autocomplete="tel" placeholder="012-345 6789 or +60 12-345 6789" maxlength="'+(student?'30':'100')+'"'+organiserRequired),true)
+  +field('University','<select name="university">'+opts(nations,old.university||data.me.university)+'</select>',true)
   +field('Category','<select name="category">'+opts(categories,old.category)+'</select>')
   +field('Student association',input('association',old.association,'required maxlength="100"'))
   +field('Venue',input('venue',old.venue,'required maxlength="100"'))
@@ -114,8 +117,6 @@ async function proposalForm(id){
   +field('End date and time (MYT)',input('end',old.ends?new Date(Date.parse(old.ends)+28800000).toISOString().slice(0,16):offset(today,7)+'T12:00','type="datetime-local" required'))
   +field('Capacity',input('capacity',old.capacity||'40','type="number" min="1" max="5000" required'))
   +field('Fee (RM)',input('fee',old.fee||'0','type="number" min="0" max="5000" step=".01" required'))
-  +field('Student organiser’s name',input('organiser_name',old.organiser_name,'autocomplete="name" maxlength="90"'+organiserRequired))
-  +field('Student organiser’s contact number (Malaysia)',input('contact',old.contact,'type="tel" autocomplete="tel" placeholder="012-345 6789 or +60 12-345 6789" maxlength="'+(student?'30':'100')+'"'+organiserRequired))
   +field('Eligibility',input('eligibility',old.eligibility||'All Malaysian university students','required maxlength="160"'),true)
   +field('Event description','<textarea name="description" required maxlength="1200">'+esc(old.description)+'</textarea>',true)
   +field('External registration URL',input('formUrl',old.formUrl,'type="url" '+(id&&!old.formUrl?'':'required')),true)
@@ -175,7 +176,18 @@ const myParticipation=()=>data.participation.filter(p=>p.user_id===data.me.id);
 function section(name,body){return '<section class="stack"><h2>'+esc(name)+'</h2>'+body+'</section>'}
 function motionSettings(){
  if(!window.Motion)return '';
- return section('Motion',button('Reduce motion','motion','','','aria-pressed="'+Motion.reduced()+'"')+'<p class="note">Turns off parallax, card tilt and spring animations on this device.</p>');
+ return section('Accessibility','<p class="note">Reduce motion to turn off parallax, card tilt and spring animations on this device.</p>'+button('Reduce motion','motion','','','aria-pressed="'+Motion.reduced()+'"'));
+}
+function settingsContent(){
+ return '<div class="stack settings-content">'
+  +section('Appearance','<p class="note">Choose the color theme used across Eventually.</p><div class="actions" role="group" aria-label="Color theme">'
+   +button('Dark mode','theme','dark','',data.me.theme==='dark'?'aria-pressed="true"':'')
+   +button('Light mode','theme','light','',data.me.theme==='light'?'aria-pressed="true"':'')+'</div>')
+  +motionSettings()
+  +section('Account','<p class="note">Manage your profile or sign out.</p><div class="actions">'
+   +button('Open profile','open-profile')
+   +'<form method="post" action="/logout" target="_top"><button class="btn" type="submit">Sign out</button></form></div>')
+  +'</div>';
 }
 async function request(path,options){
  let response;
@@ -259,11 +271,11 @@ function guideSteps(){
  return data.me.role==='admin' ? [
   {target:'[data-guide-group="explore"]',title:'Explore events',body:'Discover campus events and use the calendar to plan by day, week, or month.'},
   {target:'[data-guide-group="management"]',title:'Manage campus activity',body:'Review student event proposals and browse the teams students have created.'},
-  {target:'[data-guide-group="account"]',title:'Manage accounts and settings',body:'Configure user profiles and roles. Select your avatar to open your own profile and sign out.'}
+  {target:'[data-guide-group="account"]',title:'Manage accounts and settings',body:'Configure user profiles and roles. Settings includes appearance, accessibility, and account controls.'}
  ]:[
   {target:'[data-guide-group="explore"]',title:'Discover and plan',body:'Browse upcoming and ongoing campus events, then use the calendar to plan by day, week, or month.'},
   {target:'[data-guide-group="participate"]',title:'Join in',body:'Use Find a Teammate to request to join a team. My Events keeps your saved events and participation together.'},
-  {target:'[data-guide-group="account"]',title:'Your account',body:'Open Profile to manage your details and sign out. Use Settings for theme and motion preferences.'}
+  {target:'[data-guide-group="account"]',title:'Your account',body:'Open Profile to manage your details. Settings includes appearance, accessibility, and sign-out controls.'}
  ];
 }
 function maybeStartGuide(){
@@ -432,7 +444,11 @@ function messages(id,eventId=''){
 }
 function notificationsContent(){if(data.me.role==='admin')return section('Updates',empty('No administrator requests are available.'));const senders=[...new Set(data.messages.map(m=>m.sender_id===data.me.id?m.recipient_id:m.sender_id))];return section('Updates',data.notes.map(x=>row(heading(x.message,x.created_at+' UTC'))).join('')||empty('No notifications yet.'))+section('Inbox',senders.map(id=>button(esc(person(id)?.name),'message',id)).join('')||empty('No messages yet.'))}
 function adminProposalsPage(){
- const proposals=state.events.filter(e=>!adminFilter||e.status===adminFilter).sort(byDate).map(e=>row(heading(e.title,[person(e.owner)?.name,dateText(e.date),e.university].filter(Boolean).join(' - '))+status(e.status),button('Review details','review',e.id)+button('Edit proposal','proposal',e.id)+button('Delete event','delete-event',e.id))).join('');
+ const proposals=state.events.filter(e=>!adminFilter||e.status===adminFilter).sort(byDate).map(e=>{
+  const subtitle=[person(e.owner)?.name,dateText(e.date),e.university].filter(Boolean).join(' - ');
+  const edit=['Published','Approved'].includes(e.status)?button('Edit event','proposal',e.id):'';
+  return row(heading(e.title,subtitle)+status(e.status),button('Review details','review',e.id)+edit+button('Delete event','delete-event',e.id));
+ }).join('');
  main.innerHTML=pageTitle('Events and Proposals','Review proposals and manage published events.')+'<div class="stack"><div class="toolbar"><select id="admin-filter" aria-label="Event status">'+opts([['','All statuses'],'Submitted','Needs amendments','Published','Rejected'],adminFilter)+'</select>'+button('Clear filter','clear-admin')+'</div>'+section('Events',proposals||empty('No events match this status.'))+'</div>';
 }
 function adminTeamsPage(){
@@ -457,8 +473,8 @@ const actions={
   if(document.body.classList.contains('drawer-open')){closeDrawer();return}
   setDrawer(true);document.querySelector('.drawer-dismiss').focus();
  },'drawer-close':closeDrawer,
- settings:()=>{closeDrawer();showDialog('Settings',section('Personalisation',button('Dark mode','theme','dark','',data.me.theme==='dark'?'aria-pressed="true"':'')+button('Light mode','theme','light','',data.me.theme==='light'?'aria-pressed="true"':''))+motionSettings())},
- theme:async id=>{await mutate('theme',{theme:id});data.me.theme=id;applyTheme(id);dialog.close();render()},
+ settings:()=>{closeDrawer();showDialog('Settings',settingsContent())},
+ theme:async id=>{await mutate('theme',{theme:id});data.me.theme=id;applyTheme(id);showDialog('Settings',settingsContent())},
  motion:()=>{if(window.Motion){Motion.toggleReduced();actions.settings()}},
  'admin-view':id=>resetTab(id),admin:()=>resetTab('admin'),'my-profile':()=>resetTab('profile'),
  'open-profile':()=>resetTab(data.me.role==='admin'?'account':'profile'),'teams-back':()=>{if(groupView==='group'&&teamParentView){groupView=teamParentView;groupKey=teamParentKey}else{groupView='';groupKey=''}render();window.scrollTo(0,0)},
@@ -525,25 +541,41 @@ const actions={
  'delete-event':id=>showDialog('Delete event?',actionForm('delete-event','<p>This removes the event from Discover, Calendar and saved events.</p>','Delete event',id)),
  review:id=>{
   const e=eventById(id);
+  if(!e)return;
   const rows=[
-    ['Student organiser',e.organiser_name||person(e.owner)?.name],['Association',e.association],['Campus',campus(e.university)?.[1]],
-    ['Venue',e.venue],['Starts',e.starts?new Date(e.starts).toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur'}):''],
+    ['Organiser',e.organiser_name||person(e.owner)?.name],['Association',e.association],['Campus',campus(e.university)?.[1]],
+    ['Category',e.category],['Venue',e.venue],
+    ['Starts',e.starts?new Date(e.starts).toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur'}):''],
     ['Ends',e.ends?new Date(e.ends).toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur'}):''],
-    ['Eligibility',e.eligibility],['Organiser contact number',e.contact],
-    ['Fee','RM '+(e.fee||0)],['Capacity',e.capacity],['Status',e.status]
+    ['Eligibility',e.eligibility],['Organiser contact',e.contact],
+    ['Fee','RM '+(e.fee||0)],['Capacity',e.capacity]
   ];
-  const proposal=e.fileKey
-   ?'<a class="btn" target="_blank" rel="noopener" href="'+fileHref(e.fileKey)+'?inline=true">Open proposal</a> <a class="btn" href="'+fileHref(e.fileKey)+'">Download proposal</a>'
-   :'<p>No proposal document submitted.</p>';
+  const facts='<dl class="review-facts">'+rows.map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(value||'Not provided')+'</dd></div>').join('')+'</dl>';
+  const qr=e.qrKey
+   ?'<figure class="review-qr"><figcaption>Registration QR code</figcaption><a href="'+fileHref(e.qrKey)+'" target="_blank" rel="noopener"><img src="'+fileHref(e.qrKey)+'" alt="Registration QR code for '+esc(e.title)+'"></a></figure>'
+   :'<div class="review-empty"><h4>Registration QR code</h4><p class="note">No QR image was submitted.</p></div>';
   const registration=e.formUrl&&/^https:\/\//i.test(e.formUrl)
-   ?'<a class="btn" target="_blank" rel="noopener noreferrer" href="'+esc(e.formUrl)+'">Open submitted registration URL</a>'
-   :'<p>No registration link submitted.</p>';
+   ?'<a class="btn" target="_blank" rel="noopener noreferrer" href="'+esc(e.formUrl)+'">Open registration URL</a>'
+   :'<p class="note">No external registration URL was submitted.</p>';
+  const proposal=e.fileKey
+   ?'<div class="review-file"><h4>Proposal document</h4><p class="note">'+esc(e.paper||'Review the submitted document.')+'</p><div class="actions"><a class="btn" target="_blank" rel="noopener" href="'+fileHref(e.fileKey)+'?inline=true">Open document</a><a class="btn" href="'+fileHref(e.fileKey)+'">Download</a></div></div>'
+   :'<div class="review-file"><h4>Proposal document</h4><p class="note">No proposal document was submitted.</p></div>';
+  const history=(e.history||[]).length
+   ?'<ol class="review-history">'+e.history.map(h=>'<li><div><strong>'+esc(h.action)+'</strong><time>'+esc(h.at?new Date(h.at).toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur'}):'')+'</time></div>'+(h.actor?'<p class="note">'+esc(h.actor)+'</p>':'')+(h.reason?'<p>'+esc(h.reason)+'</p>':'')+'</li>').join('')+'</ol>'
+   :'<p class="note">No review history yet.</p>';
   const reviewable=['Submitted','Needs amendments'].includes(e.status);
-  showDialog('Review · '+e.title,'<p>'+esc(e.description)+'</p><dl>'+rows.map(([label,value])=>'<dt><strong>'+esc(label)+'</strong></dt><dd>'+esc(value||'—')+'</dd>').join('')+'</dl>'
-    +proposal+registration+(e.history||[]).map(h=>'<p>'+esc([h.action,h.at,h.reason].filter(Boolean).join(' · '))+'</p>').join('')
-    +(reviewable?'<div class="actions">'+button('Approve','approve-proposal',id,'primary')+button('Decline','decline-proposal',id)+'</div>':''));
+  showDialog('Proposal review','<div class="proposal-review">'
+   +'<header class="review-hero"><div><p class="review-eyebrow">EVENT PROPOSAL</p><h3>'+esc(e.title)+'</h3><p class="note">'+esc([e.category,campus(e.university)?.[1]].filter(Boolean).join(' - '))+'</p></div>'+status(e.status)+'</header>'
+   +'<section class="review-section"><h3>Event description</h3><p>'+esc(e.description||'No description was provided.')+'</p></section>'
+   +'<section class="review-section"><h3>Event details</h3>'+facts+'</section>'
+   +'<section class="review-section"><h3>Registration and documents</h3><div class="review-registration"><div class="review-resources">'+registration+proposal+'</div>'+qr+'</div></section>'
+   +'<section class="review-section"><h3>Review history</h3>'+history+'</section>'
+   +(reviewable?'<div class="review-actions">'+button('Approve and publish','approve-proposal',id,'primary')+button('Request amendments','request-amendments',id)+button('Decline','decline-proposal',id)+'</div>':'')
+   +'</div>');
+  dialog.classList.add('proposal-review-dialog');
  },
  'approve-proposal':id=>showDialog('Approve proposal',actionForm('decision','<input type="hidden" name="status" value="Published">','Approve and publish',id)),
+ 'request-amendments':id=>showDialog('Request amendments',actionForm('decision','<input type="hidden" name="status" value="Needs amendments">'+field('Changes required','<textarea name="reason" required maxlength="400"></textarea>'),'Send request',id)),
  'decline-proposal':id=>showDialog('Decline proposal',actionForm('decision','<input type="hidden" name="status" value="Rejected">'+field('Reason',input('reason','','required maxlength="400"')),'Decline',id))
 };
 document.addEventListener('click',async ev=>{const n=ev.target.closest('[data-nav]');if(n){ev.preventDefault();closeDrawer();resetTab(n.dataset.nav);return}const b=ev.target.closest('[data-action]');if(!b||b.disabled)return;const fn=actions[b.dataset.action];if(!fn)return;b.disabled=true;try{await fn(b.dataset.id,b)}catch(e){toast(e.message)}finally{b.disabled=false}});
@@ -564,6 +596,7 @@ document.addEventListener('change',ev=>{const t=ev.target;if(t.name==='state'&&d
  if(t.dataset.cal)calendar[t.dataset.cal]=t.type==='checkbox'?t.checked:t.value;else if(t.id==='team-filter')categoryFilter=t.value;else if(t.id==='admin-filter')adminFilter=t.value;else return;render()});
 document.addEventListener('input',ev=>{if(ev.target.id==='event-search'){filters.search=ev.target.value;const pos=ev.target.selectionStart;render();const s=document.getElementById('event-search');s.focus();s.setSelectionRange(pos,pos)}});
 document.addEventListener('submit',async ev=>{const f=ev.target,op=f.dataset.op||(f.dataset.form==='proposal'?'post':'');if(!op)return;ev.preventDefault();const submit=f.querySelector('button:not([type]),[type=submit]');if(submit.disabled)return;submit.disabled=true;const b=Object.fromEntries(new FormData(f));b.id=f.dataset.id||'';
+ let keepProposalOpen=false;
  try{if(op==='filters'){Object.assign(filters,b);if(b.university)campusCode=b.university;else if(b.state)campusCode=campuses.find(c=>c[2]===b.state)[0];dialog.close();render();return}
  if(op==='profile'||op==='profile-photo'){b.avatar_url=await upload(b.photo,'avatar');delete b.photo}
  if(op==='achievement'){b.certificate=await upload(b.proof,'certificate');delete b.proof}
@@ -573,15 +606,19 @@ document.addEventListener('submit',async ev=>{const f=ev.target,op=f.dataset.op|
   b.qrKey=await upload(b.qr,'qr');b.fileKey=await upload(b.paper,'paper');b.paper=b.paper.name;delete b.qr;
  }
  if(op==='message')b.recipient=b.id;
- const result=await mutate(op,b);if(dialog.open)dialog.close();render();
+ const result=await mutate(op,b);const keepOpen=f.dataset.form==='proposal'&&op==='post';if(dialog.open&&!keepOpen)dialog.close();render();
  if(op==='delete-user')toast('User deleted.');
  if(op==='delete-event')toast('Event removed from Discover and Calendar.');
  if(op==='message-organiser'){
   messages(result.recipient,b.id);
   if(!result.warning)toast('Message sent to the organiser.');
  }
- if(op==='profile-photo')toast('Profile photo updated.');if(op==='register')toast(result.status==='Waitlisted'?'The event is full. You are on the waitlist.':'Registration recorded in My Events.');if(op==='profile'&&data.me.role!=='admin')actions['public-profile'](b.id);if(op==='profile'&&data.me.role==='admin')toast('User updated.');if(op==='host')teamRoute('group',result.id);if(op==='join'){if(groupView==='group'&&groupKey===b.id)render();else teamRoute('group',b.id);toast('Your team request was sent.')}if(op==='team-message')toast('Message sent to your team.');if(op==='message')messages(b.recipient);if(op==='post')toast(data.me.role==='admin'?'Event saved.':'Proposal submitted. See My Organized Programs for its review status.');
- }catch(e){const err=f.querySelector('[data-error]');if(err)err.textContent=e.message;else toast(e.message)}finally{submit.disabled=false}});
+ if(op==='profile-photo')toast('Profile photo updated.');if(op==='register')toast(result.status==='Waitlisted'?'The event is full. You are on the waitlist.':'Registration recorded in My Events.');if(op==='profile'&&data.me.role!=='admin')actions['public-profile'](b.id);if(op==='profile'&&data.me.role==='admin')toast('User updated.');if(op==='host')teamRoute('group',result.id);if(op==='join'){if(groupView==='group'&&groupKey===b.id)render();else teamRoute('group',b.id);toast('Your team request was sent.')}if(op==='team-message')toast('Message sent to your team.');if(op==='message')messages(b.recipient);if(op==='post'){
+  const message=data.me.role==='admin'?'Event saved.':'Proposal submitted. See My Organized Programs for its review status.';
+  toast(message);
+  if(keepOpen){const status=f.querySelector('[data-error]');if(status){status.setAttribute('role','status');status.textContent=message+' You can close this form when finished.'}submit.textContent=data.me.role==='admin'?'Saved':'Submitted';keepProposalOpen=true}
+ }
+ }catch(e){const err=f.querySelector('[data-error]');if(err)err.textContent=e.message;else toast(e.message)}finally{submit.disabled=keepProposalOpen}});
 window.addEventListener('hashchange',()=>{closeDrawer();render()});
 window.addEventListener('popstate',()=>{closeDrawer();render()});
 const skeletonShape=kind=>'<div class="skeleton-shape '+kind+'"></div>';
