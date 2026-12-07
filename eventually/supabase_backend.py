@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import math
 import os
 import secrets
@@ -15,6 +16,7 @@ from .core import Account, AppError, MYT, require, utc
 
 
 BASE = Path(__file__).resolve().parent
+logger = logging.getLogger(__name__)
 SESSION_LIFETIME = 12 * 60 * 60
 IMAGE_TYPES = {"image/png", "image/jpeg"}
 FILE_TYPES = {
@@ -44,16 +46,22 @@ class SupabaseDatabase:
 
     def connect(self):
         if not self.database_url:
-            raise RuntimeError("Set DATABASE_URL to the Supabase Postgres connection string.")
+            logger.error("DATABASE_URL is missing.")
+            raise AppError("The database is unavailable. Try again shortly.", 503)
         import psycopg
         from psycopg.rows import dict_row
 
-        return psycopg.connect(
-            self.database_url,
-            row_factory=dict_row,
-            connect_timeout=10,
-            sslmode="require",
-        )
+        try:
+            return psycopg.connect(
+                self.database_url,
+                row_factory=dict_row,
+                connect_timeout=10,
+                sslmode="require",
+            )
+        except (psycopg.OperationalError, psycopg.ProgrammingError) as exc:
+            logger.error("Supabase database connection failed (%s). Check DATABASE_URL and database availability.",
+                         type(exc).__name__)
+            raise AppError("The database is unavailable. Try again shortly.", 503) from exc
 
     def transaction(self, write=False):
         class Transaction:

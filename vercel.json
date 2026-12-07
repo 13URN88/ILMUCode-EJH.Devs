@@ -1,14 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "fastapi",
   "functions": {
     "app.py": {
-      "includeFiles": "{eventually/templates/**,eventually/static/**,eventually/resources/catalog.json,eventually/supabase_extensions.sql}"
+      "includeFiles": "{eventually/templates/**,eventually/static/**,eventually/resources/catalog.json}"
     }
-  },
-  "rewrites": [
-    {
-      "source": "/(.*)",
-      "destination": "/app.py"
-    }
-  ]
+  }
 }

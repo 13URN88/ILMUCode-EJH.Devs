@@ -116,7 +116,7 @@ def supabase_sign_up(name, email, password, confirmation, url, key):
 
 
 def login_page(message="", mode="signin", error=""):
-    page = (BASE / "templates/login.html").read_text()
+    page = (BASE / "templates/login.html").read_text(encoding="utf-8")
     page = page.replace("<!-- notice -->", html_escape(message))
     page = page.replace("<!-- signin-error -->", html_escape(error if mode == "signin" else ""))
     page = page.replace("<!-- signup-error -->", html_escape(error if mode == "signup" else ""))
@@ -149,7 +149,8 @@ def create_app(folder: Path | None = None):
 
     @asynccontextmanager
     async def lifespan(_app):
-        store.initialize()
+        if not supabase_mode:
+            store.initialize()
         yield
 
     app = FastAPI(title="Eventually.", lifespan=lifespan)
@@ -173,6 +174,8 @@ def create_app(folder: Path | None = None):
 
     @app.get("/")
     def landing(request: Request):
+        if not request.cookies.get(COOKIE):
+            return RedirectResponse("/login", 303)
         with store.transaction() as db:
             try:
                 actor(db,request)
