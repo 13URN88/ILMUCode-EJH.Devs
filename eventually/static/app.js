@@ -175,7 +175,18 @@ const myParticipation=()=>data.participation.filter(p=>p.user_id===data.me.id);
 function section(name,body){return '<section class="stack"><h2>'+esc(name)+'</h2>'+body+'</section>'}
 function motionSettings(){
  if(!window.Motion)return '';
- return section('Motion',button('Reduce motion','motion','','','aria-pressed="'+Motion.reduced()+'"')+'<p class="note">Turns off parallax, card tilt and spring animations on this device.</p>');
+ return section('Accessibility','<p class="note">Reduce motion to turn off parallax, card tilt and spring animations on this device.</p>'+button('Reduce motion','motion','','','aria-pressed="'+Motion.reduced()+'"'));
+}
+function settingsContent(){
+ return '<div class="stack settings-content">'
+  +section('Appearance','<p class="note">Choose the color theme used across Eventually.</p><div class="actions" role="group" aria-label="Color theme">'
+   +button('Dark mode','theme','dark','',data.me.theme==='dark'?'aria-pressed="true"':'')
+   +button('Light mode','theme','light','',data.me.theme==='light'?'aria-pressed="true"':'')+'</div>')
+  +motionSettings()
+  +section('Account','<p class="note">Manage your profile or sign out.</p><div class="actions">'
+   +button('Open profile','open-profile')
+   +'<form method="post" action="/logout" target="_top"><button class="btn" type="submit">Sign out</button></form></div>')
+  +'</div>';
 }
 async function request(path,options){
  let response;
@@ -260,11 +271,11 @@ function guideSteps(){
  return data.me.role==='admin' ? [
   {target:'[data-guide-group="explore"]',title:'Explore events',body:'Discover campus events and use the calendar to plan by day, week, or month.'},
   {target:'[data-guide-group="management"]',title:'Manage campus activity',body:'Review student event proposals and browse the teams students have created.'},
-  {target:'[data-guide-group="account"]',title:'Manage accounts and settings',body:'Configure user profiles and roles. Select your avatar to open your own profile and sign out.'}
+  {target:'[data-guide-group="account"]',title:'Manage accounts and settings',body:'Configure user profiles and roles. Settings includes appearance, accessibility, and account controls.'}
  ]:[
   {target:'[data-guide-group="explore"]',title:'Discover and plan',body:'Browse upcoming and ongoing campus events, then use the calendar to plan by day, week, or month.'},
   {target:'[data-guide-group="participate"]',title:'Join in',body:'Find a Teammate to join or request a team. My Events keeps your saved events and participation together.'},
-  {target:'[data-guide-group="account"]',title:'Your account',body:'Open Profile to manage your details and sign out. Use Settings for theme and motion preferences.'}
+  {target:'[data-guide-group="account"]',title:'Your account',body:'Open Profile to manage your details. Settings includes appearance, accessibility, and sign-out controls.'}
  ];
 }
 function maybeStartGuide(){
@@ -453,8 +464,8 @@ function adminPage(){adminProposalsPage()}
 function teamRoute(view,id=''){if(view==='group'){teamParentView=groupView;teamParentKey=groupKey}resetTab('teams');groupView=view;groupKey=id;render()}
 const actions={
  close:()=>dialog.close(),drawer:()=>setDrawer(!document.body.classList.contains('drawer-open')),'drawer-close':closeDrawer,
- settings:()=>{closeDrawer();showDialog('Settings',section('Personalisation',button('Dark mode','theme','dark','',data.me.theme==='dark'?'aria-pressed="true"':'')+button('Light mode','theme','light','',data.me.theme==='light'?'aria-pressed="true"':''))+motionSettings())},
- theme:async id=>{await mutate('theme',{theme:id});data.me.theme=id;applyTheme(id);dialog.close();render()},
+ settings:()=>{closeDrawer();showDialog('Settings',settingsContent())},
+ theme:async id=>{await mutate('theme',{theme:id});data.me.theme=id;applyTheme(id);showDialog('Settings',settingsContent())},
  motion:()=>{if(window.Motion){Motion.toggleReduced();actions.settings()}},
  'admin-view':id=>resetTab(id),admin:()=>resetTab('admin'),'my-profile':()=>resetTab('profile'),
  'open-profile':()=>resetTab(data.me.role==='admin'?'account':'profile'),'teams-back':()=>{if(groupView==='group'&&teamParentView){groupView=teamParentView;groupKey=teamParentKey}else{groupView='';groupKey=''}render();window.scrollTo(0,0)},
