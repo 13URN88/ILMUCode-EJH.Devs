@@ -238,6 +238,7 @@ class WorkflowTests(unittest.TestCase):
         admin_event = next(e for e in self.state("admin")["events"] if e["id"] == event)
         self.assertEqual(admin_event["organiser_name"], "Student Organiser")
         self.assertEqual(admin_event["contact"], "+60123456789")
+        self.assertEqual(self.clients["student"].get("/api/file/"+qr).status_code,403)
         self.assertEqual(self.clients["student"].get("/api/file/"+paper).status_code,403)
         self.assertEqual(self.clients["admin"].get("/api/file/"+paper).content,b"test file")
         self.act("admin", "decision", 400, id=event, status="Rejected")
@@ -245,6 +246,8 @@ class WorkflowTests(unittest.TestCase):
         self.act("admin","decision",id=event,status="Published")
         public_event = next(e for e in self.state("student")["events"] if e["id"] == event)
         self.assertNotIn("contact", public_event)
+        self.assertEqual(public_event["qrKey"], qr)
+        self.assertEqual(self.clients["student"].get("/api/file/"+qr).content, b"test file")
         cutoff = datetime.fromisoformat(day+"T08:58").replace(tzinfo=MYT)
         self.assertEqual(public_event["registration_closes_at"], utc(cutoff))
         with patch("eventually.services.events.utc", side_effect=lambda value=None: utc(value or cutoff)):

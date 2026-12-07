@@ -120,7 +120,7 @@ async function proposalForm(id){
   +field('Eligibility',input('eligibility',old.eligibility||'All Malaysian university students','required maxlength="160"'),true)
   +field('Event description','<textarea name="description" required maxlength="1200">'+esc(old.description)+'</textarea>',true)
   +field('External registration URL',input('formUrl',old.formUrl,'type="url" '+(id&&!old.formUrl?'':'required')),true)
-  +field('Registration QR image (PNG or JPEG, up to '+uploadLimitMB.qr+' MB)','<input type="file" name="qr" accept="image/png,image/jpeg" '+(id?'':'required')+'>',true)
+  +field('Programme Poster (PNG or JPEG, up to '+uploadLimitMB.qr+' MB)','<input type="file" name="qr" accept="image/png,image/jpeg" '+(id?'':'required')+'>',true)
   +field('Kertas kerja (PDF or DOCX, up to 4 MB)','<input name="paper" type="file" accept=".pdf,.docx" '+(id?'':'required')+'>'+(old.paper?'<small>Current file · '+esc(old.paper)+'</small>':''),true)
   +'</div><p class="note">Administrators can see the organiser’s contact number and download the proposal for review.</p><p class="note" data-error role="alert"></p><div><button class="btn primary">'+ (student?'Submit for review':'Save event') +'</button></div></form>');
   if(session)watchProposalSession(dialog.querySelector('form'),session);
@@ -167,6 +167,10 @@ function canMessageOrganiser(event){
 }
 const person=id=>data.profiles.find(p=>p.id===id);
 const fileHref=id=>'/api/file/'+encodeURIComponent(id);
+function programmePosterFigure(event,className){
+ const url=fileHref(event.qrKey);
+ return '<figure class="'+className+'"><figcaption>Programme Poster</figcaption><a href="'+url+'" target="_blank" rel="noopener"><img src="'+url+'" alt="Programme poster for '+esc(event.title)+'"></a></figure>';
+}
 const eventLink=(e,tab='details',label='View event')=>'<a class="btn compact" href="?event='+encodeURIComponent(e.id)+'&tab='+tab+'#event">'+esc(label)+'</a>';
 const row=(body,actions='')=>'<article class="panel row"><div>'+body+'</div><div class="actions">'+actions+'</div></article>';
 const heading=(title,sub)=>'<h3>'+esc(title)+'</h3><small>'+esc(sub||'')+'</small>';
@@ -228,12 +232,12 @@ function checkUploadSize(file,kind){
  const limit=uploadLimitMB[kind];
  if(file?.size>limit*bytesPerMB)throw Error(file.name+' exceeds the '+limit+' MB file limit.');
 }
-async function prepareQrImage(file){
+async function prepareProgrammePoster(file){
  // Keep uploads and the resulting image responses below Vercel's default payload limit.
  const payloadLimit=4*bytesPerMB;
  if(file.size<=payloadLimit)return file;
- if(!['image/png','image/jpeg'].includes(file.type))throw Error('Choose a PNG or JPEG for the registration QR image.');
- const image=await createImageBitmap(file).catch(()=>{throw Error('The registration QR image could not be opened. Choose a valid PNG or JPEG.')});
+ if(!['image/png','image/jpeg'].includes(file.type))throw Error('Choose a PNG or JPEG for the programme poster.');
+ const image=await createImageBitmap(file).catch(()=>{throw Error('The programme poster could not be opened. Choose a valid PNG or JPEG.')});
  try{
   const canvas=document.createElement('canvas');
   const scale=Math.min(1,2048/Math.max(image.width,image.height));
@@ -244,14 +248,14 @@ async function prepareQrImage(file){
   context.fillRect(0,0,canvas.width,canvas.height);
   context.drawImage(image,0,0,canvas.width,canvas.height);
   const jpeg=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.9));
-  if(!jpeg||jpeg.size>payloadLimit)throw Error('The registration QR image could not be resized for upload. Choose a smaller image.');
+  if(!jpeg||jpeg.size>payloadLimit)throw Error('The programme poster could not be resized for upload. Choose a smaller image.');
   return new File([jpeg],file.name.replace(/\.[^.]+$/,'')+'.jpg',{type:jpeg.type});
  }finally{image.close()}
 }
 async function upload(file,kind){
  if(!file?.size)return '';
  checkUploadSize(file,kind);
- const body=kind==='qr'?await prepareQrImage(file):file;
+ const body=kind==='qr'?await prepareProgrammePoster(file):file;
  return (await request('/api/upload?kind='+kind,{method:'POST',headers:{'Content-Type':body.type,'X-File-Name':encodeURIComponent(body.name)},body})).id;
 }
 const drawerViewport=window.matchMedia('(max-width: 820px)');
@@ -376,7 +380,8 @@ function eventPage(){
  const canRegister=registrationOpen(e);
  const registrationAction=canRegister?(registration?.registered_at?status(registration.registration_status==='Waitlisted'?'Waitlisted':'Registration reported'):button('I registered externally','register',e.id)):'';
  const organiserAction=canMessageOrganiser(e)?button('Message organiser','message-organiser',e.id):'';
- const details='<article class="panel stack"><h2>About the event</h2><p>'+esc(e.description)+'</p><p>'+esc([e.association,e.venue,e.time+' MYT'].join(' - '))+'</p><p>'+esc(e.eligibility)+' - '+esc(e.fee?'RM '+e.fee:'Free')+'</p><div class="actions">'+(canRegister?button('Register externally','external',e.id,'primary'):status(e.formUrl?'Registration closed':'Registration link unavailable'))+registrationAction+organiserAction+button(tracked?'Saved to My Events':'Save to My Events','track',e.id,'',tracked?'disabled':'')+'<a class="btn" target="_blank" rel="noopener" href="'+esc(google.href)+'">Add to Google Calendar</a></div>'+(canRegister&&e.qrKey?'<img width="150" alt="Organiser registration QR" src="'+fileHref(e.qrKey)+'">':'')+'</article>';
+ const poster=e.status==='Published'&&e.qrKey?programmePosterFigure(e,'event-programme-poster'):'';
+ const details='<article class="panel stack"><h2>About the event</h2><p>'+esc(e.description)+'</p><p>'+esc([e.association,e.venue,e.time+' MYT'].join(' - '))+'</p><p>'+esc(e.eligibility)+' - '+esc(e.fee?'RM '+e.fee:'Free')+'</p><div class="actions">'+(canRegister?button('Register externally','external',e.id,'primary'):status(e.formUrl?'Registration closed':'Registration link unavailable'))+registrationAction+organiserAction+button(tracked?'Saved to My Events':'Save to My Events','track',e.id,'',tracked?'disabled':'')+'<a class="btn" target="_blank" rel="noopener" href="'+esc(google.href)+'">Add to Google Calendar</a></div>'+poster+'</article>';
  main.innerHTML=pageTitle(esc(e.title),e.university+' - '+dateText(e.date))+'<div class="stack">'+tabs+(team?teamList(e.id):details)+'</div>';
  if(canRegister&&!team){
   const remaining=Math.max(0,Date.parse(e.registration_closes_at)-Date.now());
@@ -574,9 +579,8 @@ const actions={
     ['Fee','RM '+(e.fee||0)],['Capacity',e.capacity]
   ];
   const facts='<dl class="review-facts">'+rows.map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(value||'Not provided')+'</dd></div>').join('')+'</dl>';
-  const qr=e.qrKey
-   ?'<figure class="review-qr"><figcaption>Registration QR code</figcaption><a href="'+fileHref(e.qrKey)+'" target="_blank" rel="noopener"><img src="'+fileHref(e.qrKey)+'" alt="Registration QR code for '+esc(e.title)+'"></a></figure>'
-   :'<div class="review-empty"><h4>Registration QR code</h4><p class="note">No QR image was submitted.</p></div>';
+  const poster=e.qrKey?programmePosterFigure(e,'review-poster')
+   :'<div class="review-empty"><h4>Programme Poster</h4><p class="note">No programme poster was submitted.</p></div>';
   const registration=e.formUrl&&/^https:\/\//i.test(e.formUrl)
    ?'<a class="btn" target="_blank" rel="noopener noreferrer" href="'+esc(e.formUrl)+'">Open registration URL</a>'
    :'<p class="note">No external registration URL was submitted.</p>';
@@ -591,7 +595,7 @@ const actions={
    +'<header class="review-hero"><div><p class="review-eyebrow">EVENT PROPOSAL</p><h3>'+esc(e.title)+'</h3><p class="note">'+esc([e.category,campus(e.university)?.[1]].filter(Boolean).join(' - '))+'</p></div>'+status(e.status)+'</header>'
    +'<section class="review-section"><h3>Event description</h3><p>'+esc(e.description||'No description was provided.')+'</p></section>'
    +'<section class="review-section"><h3>Event details</h3>'+facts+'</section>'
-   +'<section class="review-section"><h3>Registration and documents</h3><div class="review-registration"><div class="review-resources">'+registration+proposal+'</div>'+qr+'</div></section>'
+   +'<section class="review-section"><h3>Registration and documents</h3><div class="review-registration"><div class="review-resources">'+registration+proposal+'</div>'+poster+'</div></section>'
    +'<section class="review-section"><h3>Review history</h3>'+history+'</section>'
    +(reviewable?'<div class="review-actions">'+button('Approve and publish','approve-proposal',id,'primary')+button('Request amendments','request-amendments',id)+button('Decline','decline-proposal',id)+'</div>':'')
    +'</div>');

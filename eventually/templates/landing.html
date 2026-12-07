@@ -753,6 +753,33 @@ small,.note{font-size:.86rem}
   line-height:1;
   max-width:160px;
   letter-spacing:-.055em}
+.card .poster.has-image {
+  height: clamp(210px, 34vw, 300px);
+  padding: 0;
+  background: var(--bg);
+}
+.poster.has-image::before,
+.poster.has-image::after,
+.poster.has-image > strong {
+  display: none;
+}
+.poster.has-image > img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.event-programme-poster {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin: 0;
+}
+.event-programme-poster img {
+  display: block;
+  max-width: 100%;
+  max-height: min(65vh, 640px);
+  object-fit: contain;
+}
 .card-body{padding:12px 14px 14px}
 .card-body h3{margin:8px 0 4px}
 .card-body small{display:block}
@@ -869,7 +896,7 @@ dialog::backdrop{background:#070910ba}
   gap:12px;
   min-width:0}
 .review-file h4,.review-empty h4{margin:0 0 6px}
-.review-qr{display:grid;
+.review-poster{display:grid;
   justify-items:center;
   gap:10px;
   margin:0;
@@ -878,10 +905,10 @@ dialog::backdrop{background:#070910ba}
   border-radius:10px;
   background:var(--panel);
   text-align:center}
-.review-qr img{display:block;
+.review-poster img{display:block;
   width:100%;
   max-width:180px;
-  aspect-ratio:1;
+  max-height:270px;
   object-fit:contain;
   padding:8px;
   border-radius:8px;
@@ -902,7 +929,7 @@ dialog::backdrop{background:#070910ba}
   gap:8px}
 @media(max-width:580px){
   .review-facts,.review-registration{grid-template-columns:1fr}
-  .review-qr{justify-self:start;width:min(100%,240px)}
+  .review-poster{justify-self:start;width:min(100%,240px)}
   .review-actions .btn{flex:1}
 }
 #toast{position:fixed;
@@ -1741,7 +1768,21 @@ function eventCard(event) {
   const cap = campus(event.university);
   const label = phase(event) === 'ongoing' ? 'Ongoing' : event.date === today ? 'Today' : available(event) ? 'Open' : 'At capacity';
   card.querySelectorAll('[data-title]').forEach(node => node.textContent = event.title);
-  card.querySelector('.poster').style.setProperty('--poster', colors[event.category]);
+  const poster = card.querySelector('.poster');
+  poster.style.setProperty('--poster', colors[event.category]);
+  if (event.qrKey) {
+    const image = document.createElement('img');
+    image.alt = 'Programme poster for ' + event.title;
+    image.loading = 'lazy';
+    image.decoding = 'async';
+    image.addEventListener('error', () => {
+      image.remove();
+      poster.classList.remove('has-image');
+    }, {once: true});
+    poster.classList.add('has-image');
+    poster.append(image);
+    image.src = fileHref(event.qrKey);
+  }
   card.querySelector('[data-category]').textContent = event.category;
   card.querySelector('[data-status]').innerHTML = status(label);
   card.querySelector('[data-location]').textContent = cap[0] + ' · ' + cap[2];
