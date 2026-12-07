@@ -418,8 +418,10 @@ class SupabaseEvents(SupabaseService):
     def post(self, b):
         old = self.event(b["id"]) if b.get("id") else None
         if old:
-            require(self.actor.admin or (str(old["owner_user_id"]) == self.actor.id and
-                    old["status"] == "Needs amendments"), "This proposal cannot be edited.", 403)
+            admin_edit = self.actor.admin and old["status"] in {"Published", "Approved"}
+            student_edit = (not self.actor.admin and str(old["owner_user_id"]) == self.actor.id and
+                            old["status"] == "Needs amendments")
+            require(admin_edit or student_edit, "This proposal cannot be edited.", 403)
         previous = {}
         if old:
             previous = {

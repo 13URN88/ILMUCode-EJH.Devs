@@ -803,6 +803,86 @@ dialog::backdrop{background:#070910ba}
   border-top:1px solid var(--line)}
 .settings-content h2{font-size:1.15rem;
   letter-spacing:-.02em}
+.proposal-review-dialog{width:min(780px,calc(100% - 28px))}
+.proposal-review{display:grid;
+  gap:16px}
+.review-hero{display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:16px;
+  padding:16px;
+  border:1px solid var(--line);
+  border-radius:12px;
+  background:var(--panel)}
+.review-hero h3{font-size:1.3rem;
+  overflow-wrap:anywhere}
+.review-eyebrow{font-size:.72rem;
+  font-weight:750;
+  letter-spacing:.12em;
+  color:var(--accent)}
+.review-section{display:grid;
+  gap:10px;
+  min-width:0}
+.review-section>h3{font-size:1rem}
+.review-facts{display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:8px;
+  margin:0}
+.review-facts>div,.review-file,.review-empty{min-width:0;
+  padding:11px;
+  border:1px solid var(--line);
+  border-radius:10px;
+  background:var(--panel)}
+.review-facts dt{font-size:.75rem;
+  color:var(--muted)}
+.review-facts dd{margin:4px 0 0;
+  font-weight:600;
+  overflow-wrap:anywhere}
+.review-registration{display:grid;
+  grid-template-columns:minmax(0,1fr) 210px;
+  align-items:start;
+  gap:12px}
+.review-resources{display:grid;
+  align-content:start;
+  gap:12px;
+  min-width:0}
+.review-file h4,.review-empty h4{margin:0 0 6px}
+.review-qr{display:grid;
+  justify-items:center;
+  gap:10px;
+  margin:0;
+  padding:12px;
+  border:1px solid var(--line);
+  border-radius:10px;
+  background:var(--panel);
+  text-align:center}
+.review-qr img{display:block;
+  width:100%;
+  max-width:180px;
+  aspect-ratio:1;
+  object-fit:contain;
+  padding:8px;
+  border-radius:8px;
+  background:#fff}
+.review-history{display:grid;
+  gap:12px;
+  margin:0;
+  padding-left:22px}
+.review-history>li{padding-left:4px}
+.review-history>li>div{display:flex;
+  justify-content:space-between;
+  gap:12px}
+.review-history time{font-size:.78rem;
+  color:var(--muted)}
+.review-actions{display:flex;
+  justify-content:flex-end;
+  flex-wrap:wrap;
+  gap:8px}
+@media(max-width:580px){
+  .review-facts,.review-registration{grid-template-columns:1fr}
+  .review-qr{justify-self:start;width:min(100%,240px)}
+  .review-actions .btn{flex:1}
+}
 #toast{position:fixed;
   bottom:16px;
   right:16px;
