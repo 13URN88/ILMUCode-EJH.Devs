@@ -16,3 +16,5 @@ For Desktop, [Visit the website](https://ilmucode-ejhdevs.vercel.app).
 4. Deploy or redeploy after saving the environment variables. Open `/` to verify the sign-in page loads, then sign in to verify the database connection.
 
 To send organiser email notifications, set `RESEND_API_KEY` and `MAIL_FROM` in Vercel. Use a sender address on a domain verified in Resend. Set `EVENTUALLY_ORIGIN` to include a link back to the app in each notification. Students can still send and receive in-app messages when email is unavailable.
+
+For password recovery, add your production `/reset-password` URL to **Supabase Authentication → URL Configuration → Redirect URLs**. Keep the recovery email template's confirmation link and configure custom SMTP in Supabase so recovery emails reach students outside the project team.

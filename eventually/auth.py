@@ -8,6 +8,7 @@ from .core import Account, identifier, require
 
 COOKIE = "eventually_session"
 LIFETIME = 3600 * 12
+PROPOSAL_SESSION_GRACE = 120
 
 
 class Accounts:
@@ -114,6 +115,17 @@ class Accounts:
                               "WHERE s.token_hash=? AND s.expires>?", (self._token_hash(token), int(time.time()))).fetchone()
         require(row, "Sign in to continue.", 401)
         return Account(row["id"], row["role"])
+
+    def extend_proposal_session(self, token, user_id):
+        now = int(time.time())
+        row = self.db.execute(
+            "UPDATE sessions SET expires=MAX(expires,?) "
+            "WHERE token_hash=? AND user_id=? AND expires>? "
+            "AND user_id IN (SELECT id FROM users WHERE role='student') RETURNING expires",
+            (now + PROPOSAL_SESSION_GRACE, self._token_hash(token), user_id, now),
+        ).fetchone()
+        require(row, "Sign in as the student who opened this proposal to continue.", 401)
+        return row["expires"] - now
 
     def logout(self, token):
         self.db.execute("DELETE FROM sessions WHERE token_hash=?", (self._token_hash(token),))

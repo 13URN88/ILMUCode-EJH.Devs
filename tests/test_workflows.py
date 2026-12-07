@@ -1,5 +1,6 @@
 """Regression checks using independent authenticated clients and a temporary database."""
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 from datetime import datetime, timedelta
@@ -8,7 +9,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from eventually.api import create_app
-from eventually.auth import Accounts
+from eventually.auth import Accounts, COOKIE, PROPOSAL_SESSION_GRACE
 from eventually.core import Database, MYT, utc
 
 
@@ -46,6 +47,37 @@ class WorkflowTests(unittest.TestCase):
                                    headers={**self.origin,"Content-Type":mime,"X-File-Name":"fixture"})
         self.assertEqual(r.status_code,200,r.text)
         return r.json()["id"]
+
+    def test_proposal_upload_reports_size_limit(self):
+        response = self.clients["student"].post("/api/upload?kind=paper", content=b"x" * (4 * 1024 * 1024 + 1),
+                                                headers={**self.origin, "Content-Type": "application/pdf"})
+        self.assertEqual(response.status_code, 413)
+        self.assertEqual(response.json(), {"error": "File too large."})
+
+    def test_proposal_session_grace_extends_only_an_active_student_session(self):
+        student = self.clients["student"]
+        student_id = self.state("student")["me"]["id"]
+        host_id = self.state("host")["me"]["id"]
+        path = "/api/session/event-proposal"
+        token_hash = Accounts._token_hash(student.cookies[COOKIE])
+
+        normal = student.post(path, headers=self.origin, json={"user_id": student_id})
+        self.assertGreater(normal.json()["seconds_remaining"], PROPOSAL_SESSION_GRACE)
+        with self.store.transaction(write=True) as db:
+            db.execute("UPDATE sessions SET expires=? WHERE token_hash=?", (int(time.time()) + 20, token_hash))
+        mismatched = student.post(path, headers=self.origin, json={"user_id": host_id})
+        self.assertEqual(mismatched.status_code, 401)
+
+        extended = student.post(path, headers=self.origin, json={"user_id": student_id})
+        self.assertEqual(extended.json()["seconds_remaining"], PROPOSAL_SESSION_GRACE)
+        self.assertIn(f"Max-Age={PROPOSAL_SESSION_GRACE}", extended.headers["set-cookie"])
+        with self.store.transaction(write=True) as db:
+            expiry = db.execute("SELECT expires FROM sessions WHERE token_hash=?", (token_hash,)).fetchone()["expires"]
+            self.assertGreaterEqual(expiry, int(time.time()) + PROPOSAL_SESSION_GRACE - 1)
+            db.execute("UPDATE sessions SET expires=? WHERE token_hash=?", (int(time.time()) - 1, token_hash))
+        expired = student.post(path, headers=self.origin, json={"user_id": student_id})
+        self.assertEqual(expired.status_code, 401)
+        self.assertNotIn("set-cookie", expired.headers)
 
     def test_login_shell_and_roles(self):
         c = self.clients["student"]
@@ -172,11 +204,12 @@ class WorkflowTests(unittest.TestCase):
                         formUrl="https://example.org/register")
         self.act("host", "post", 400, **proposal, contact="+60 12-345 6789")
         self.act("host", "post", 400, **proposal, organiser_name="Student Organiser", contact="not a phone")
-        event = self.act("host", "post", **proposal, organiser_name="Student Organiser", contact="+60 12-345 6789")["id"]
+        self.act("host", "post", 400, **proposal, organiser_name="Student Organiser", contact="+65 9123 4567")
+        event = self.act("host", "post", **proposal, organiser_name="Student Organiser", contact="012-345 6789")["id"]
         self.assertNotIn(event,[e["id"] for e in self.state("student")["events"]])
         admin_event = next(e for e in self.state("admin")["events"] if e["id"] == event)
         self.assertEqual(admin_event["organiser_name"], "Student Organiser")
-        self.assertEqual(admin_event["contact"], "+60 12-345 6789")
+        self.assertEqual(admin_event["contact"], "+60123456789")
         self.assertEqual(self.clients["student"].get("/api/file/"+paper).status_code,403)
         self.assertEqual(self.clients["admin"].get("/api/file/"+paper).content,b"test file")
         self.act("admin", "decision", 400, id=event, status="Rejected")

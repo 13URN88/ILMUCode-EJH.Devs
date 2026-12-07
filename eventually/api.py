@@ -1,18 +1,22 @@
 """FastAPI entry point. Business rules live in the service classes."""
 import json
+import logging
 import os
+import re
 import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote, unquote
+from uuid import UUID
 from html import escape as html_escape
 
 import httpx
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
+from psycopg import Error as PostgresError
 
-from .auth import Accounts, COOKIE, LIFETIME
+from .auth import Accounts, COOKIE, LIFETIME, PROPOSAL_SESSION_GRACE
 from .core import BASE, CATALOG, AppError, Database, require
 from .services.community import Profiles, Teams
 from .services.events import Events, Participation
@@ -22,6 +26,8 @@ from .supabase_backend import (
     SUPABASE_OPERATIONS, SupabaseAccounts, SupabaseDashboard, SupabaseDatabase, SupabaseFiles,
 )
 
+
+logger = logging.getLogger(__name__)
 
 # The frontend's existing operation names are the API contract.
 OPERATIONS = {
@@ -35,10 +41,12 @@ OPERATIONS = {
 HANDLERS = {op: (cls, getattr(cls, method)) for cls, actions in OPERATIONS.items() for op, method in actions.items()}
 
 
+def app_origin(request):
+    return (os.getenv("EVENTUALLY_ORIGIN") or str(request.base_url)).rstrip("/")
+
+
 def check_origin(request):
-    origin = request.headers.get("origin", "")
-    expected = os.getenv("EVENTUALLY_ORIGIN") or str(request.base_url).rstrip("/")
-    require(origin == expected.rstrip("/"), "Invalid request origin.", 403)
+    require(request.headers.get("origin", "") == app_origin(request), "Invalid request origin.", 403)
 
 
 def secure_cookie(request):
@@ -119,12 +127,51 @@ def supabase_sign_up(name, email, password, confirmation, url, key):
 def login_page(message="", mode="signin", error=""):
     page = (BASE / "templates/login.html").read_text(encoding="utf-8")
     page = page.replace("<!-- notice -->", html_escape(message))
-    page = page.replace("<!-- signin-error -->", html_escape(error if mode == "signin" else ""))
-    page = page.replace("<!-- signup-error -->", html_escape(error if mode == "signup" else ""))
-    if mode == "signup":
+    page = page.replace(f"<!-- {mode}-error -->", html_escape(error))
+    if mode != "signin":
         page = page.replace('id="signin" class="form active"', 'id="signin" class="form"')
-        page = page.replace('id="signup" class="form"', 'id="signup" class="form active"')
+        page = page.replace(f'id="{mode}" class="form"', f'id="{mode}" class="form active"')
     return page
+
+
+def request_password_reset(email, callback, url, key):
+    email = email.strip()
+    require("@" in email and len(email) <= 254, "Enter a valid email address.")
+    require(url.startswith("https://"), "Password recovery is currently unavailable.", 503)
+    try:
+        result = httpx.post(url.rstrip("/") + "/auth/v1/recover", params={"redirect_to": callback},
+                            headers={"apikey": key}, json={"email": email}, timeout=10)
+    except httpx.HTTPError:
+        logger.warning("Could not reach Supabase Auth to request password recovery.")
+    else:
+        if not result.is_success:
+            logger.warning("Supabase Auth returned HTTP %s while requesting password recovery.", result.status_code)
+    # Use the same response for every address, including provider delivery failures.
+    return "If an account is registered with that email, check your inbox for a password reset link."
+
+
+def update_recovered_password(token, password, confirmation, url, key):
+    expired = "This reset link is invalid or expired. Request a new link."
+    require(len(token) <= 4096 and re.fullmatch(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", token),
+            expired, 401)
+    require(10 <= len(password) <= 256, "Use a password between 10 and 256 characters.")
+    require(password == confirmation, "The passwords do not match.")
+    require(url.startswith("https://"), "Password recovery is currently unavailable.", 503)
+    try:
+        result = httpx.put(url.rstrip("/") + "/auth/v1/user",
+                           headers={"apikey": key, "Authorization": f"Bearer {token}"},
+                           json={"password": password}, timeout=10)
+    except httpx.HTTPError as exc:
+        raise AppError("Password recovery is temporarily unavailable. Try again shortly.", 503) from exc
+    require(result.status_code not in {401, 403}, expired, 401)
+    require(result.status_code != 429, "Too many attempts. Wait a moment and try again.", 429)
+    require(result.status_code < 500, "Password recovery is temporarily unavailable. Try again shortly.", 503)
+    require(result.is_success, "Choose a different password that meets the password requirements.")
+    try:
+        return UUID(result.json()["id"])
+    except (ValueError, KeyError, AttributeError, TypeError):
+        logger.error("Supabase Auth updated a password without returning a usable user ID.")
+        return None
 
 
 def send_email(recipient, subject, text):
@@ -209,8 +256,54 @@ def create_app(folder: Path | None = None):
         return Response(script,media_type="application/javascript")
 
     @app.get("/login")
-    def login_form():
-        return FileResponse(BASE / "templates/login.html")
+    def login_form(reset: str = ""):
+        message = ""
+        if reset in {"complete", "sessions"}:
+            message = "Password updated. Sign in with your new password."
+        if reset == "sessions":
+            message += " We could not confirm that your other Eventually sessions were signed out."
+        return HTMLResponse(login_page(message))
+
+    @app.get("/forgot-password")
+    def forgot_password_form():
+        return HTMLResponse(login_page(mode="forgot"))
+
+    @app.post("/forgot-password")
+    def forgot_password(request: Request, email: str = Form(default="")):
+        check_origin(request)
+        try:
+            require(supabase_auth_enabled, "Password recovery is currently unavailable.", 503)
+            message = request_password_reset(email, app_origin(request) + "/reset-password", supabase_url, supabase_key)
+        except AppError as exc:
+            return HTMLResponse(login_page(mode="forgot", error=exc.message), status_code=exc.status)
+        return HTMLResponse(login_page(message, mode="forgot"))
+
+    @app.get("/reset-password")
+    def reset_password_form():
+        return HTMLResponse(login_page(mode="reset"), headers={
+            "Referrer-Policy": "no-referrer",
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; "
+                                       "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        })
+
+    @app.post("/reset-password")
+    def reset_password(request: Request, password: str = Form(default=""), confirm_password: str = Form(default="")):
+        check_origin(request)
+        require(supabase_auth_enabled, "Password recovery is currently unavailable.", 503)
+        scheme, _, token = request.headers.get("authorization", "").partition(" ")
+        user_id = update_recovered_password(token if scheme.lower() == "bearer" else "",
+                                            password, confirm_password, supabase_url, supabase_key)
+        sessions_revoked = False
+        if user_id is not None:
+            try:
+                with store.transaction(write=True) as db:
+                    SupabaseAccounts(db).revoke_sessions(user_id)
+                sessions_revoked = True
+            except (AppError, PostgresError):
+                logger.warning("Could not revoke Eventually sessions after a password reset.")
+        response = JSONResponse({"sessions_revoked": sessions_revoked})
+        response.delete_cookie(COOKIE)
+        return response
 
     @app.post("/signup")
     def signup(request: Request, name: str = Form(), email: str = Form(), password: str = Form(),
@@ -284,6 +377,20 @@ def create_app(folder: Path | None = None):
         with store.transaction() as db:
             service = SupabaseDashboard if supabase_mode else Dashboard
             return service(db,actor(db,request)).snapshot()
+
+    @app.post("/api/session/event-proposal")
+    def proposal_session(request: Request, payload: dict):
+        check_origin(request)
+        token = request.cookies.get(COOKIE)
+        require(token, "Sign in to continue.", 401)
+        user_id = payload.get("user_id")
+        require(isinstance(user_id, str) and user_id, "Sign in to continue.", 401)
+        with store.transaction(write=True) as db:
+            accounts = SupabaseAccounts(db) if supabase_mode else Accounts(db)
+            remaining = accounts.extend_proposal_session(token, user_id)
+        response = JSONResponse({"seconds_remaining": remaining, "warning_seconds": PROPOSAL_SESSION_GRACE})
+        response.set_cookie(COOKIE, token, max_age=remaining, httponly=True, secure=secure_cookie(request), samesite="lax")
+        return response
 
     @app.post("/api/action")
     def action(request: Request, payload: dict):

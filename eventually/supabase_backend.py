@@ -13,20 +13,15 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from .core import Account, AppError, MYT, require, utc
+from .auth import PROPOSAL_SESSION_GRACE
 from .services.community import event_message_text
 from .services.events import organiser_fields, registration_cutoff
+from .services.files import Files
 
 
 BASE = Path(__file__).resolve().parent
 logger = logging.getLogger(__name__)
 SESSION_LIFETIME = 12 * 60 * 60
-IMAGE_TYPES = {"image/png", "image/jpeg"}
-FILE_TYPES = {
-    "avatar": IMAGE_TYPES,
-    "qr": IMAGE_TYPES,
-    "paper": {"application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"},
-    "certificate": IMAGE_TYPES | {"application/pdf"},
-}
 
 
 def _iso(value):
@@ -166,12 +161,28 @@ class SupabaseAccounts:
         require(row, "Sign in to continue.", 401)
         return Account(row["id"], row["role"])
 
+    def extend_proposal_session(self, token, user_id):
+        row = self.db.execute(
+            "UPDATE public.user_sessions AS s "
+            "SET expires_at=GREATEST(s.expires_at, clock_timestamp() + (%s * interval '1 second')) "
+            "FROM public.profiles p WHERE s.user_id=p.user_id AND p.role='student' "
+            "AND s.token_hash=%s AND p.user_id=%s AND s.expires_at>clock_timestamp() AND s.revoked_at IS NULL "
+            "RETURNING CEIL(EXTRACT(EPOCH FROM (s.expires_at - clock_timestamp())))::int AS remaining",
+            (PROPOSAL_SESSION_GRACE, self._token_hash(token), _uuid(user_id)),
+        ).fetchone()
+        require(row, "Sign in as the student who opened this proposal to continue.", 401)
+        return row["remaining"]
+
     def logout(self, token):
         self.db.execute(
             "UPDATE public.user_sessions SET revoked_at=now() "
             "WHERE token_hash=%s AND revoked_at IS NULL",
             (self._token_hash(token or ""),),
         )
+
+    def revoke_sessions(self, user_id):
+        self.db.execute("UPDATE public.user_sessions SET revoked_at=now() "
+                        "WHERE user_id=%s AND revoked_at IS NULL", (user_id,))
 
 
 class SupabaseService:
@@ -941,13 +952,8 @@ class SupabaseProfiles(SupabaseService):
 
 
 class SupabaseFiles(SupabaseService):
-    @staticmethod
-    def limit(kind, mime):
-        require(mime in FILE_TYPES.get(kind, set()), "Unsupported file type.")
-        return (2 if kind in {"avatar", "qr"} else 5) * 1024 * 1024
-
     def store(self, kind, mime, name, body):
-        require(0 < len(body) <= self.limit(kind, mime), "File is empty or too large.")
+        require(0 < len(body) <= Files.limit(kind, mime), "File is empty or too large.")
         row = self.one(
             "INSERT INTO public.eventually_files (owner_user_id,kind,filename,content_type,file_data) "
             "VALUES (%s,%s,%s,%s,%s) RETURNING file_id::text AS id",

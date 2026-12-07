@@ -13,7 +13,7 @@ class Files(Service):
     @staticmethod
     def limit(kind, mime):
         require(mime in FORMATS.get(kind,set()), "Unsupported file type.")
-        return (2 if kind in {"avatar","qr"} else 5) * 1024 * 1024
+        return (2 if kind in {"avatar","qr"} else 4) * 1024 * 1024
 
     def store(self, kind, mime, name, body):
         require(0 < len(body) <= self.limit(kind,mime), "File is empty or too large.")

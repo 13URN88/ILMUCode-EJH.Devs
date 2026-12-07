@@ -11,6 +11,7 @@ main{width:min(100%,390px);padding:2rem;background:#fff;border:1px solid #ced5e3
 h1{font-size:1.7rem;margin:1rem 0 .4rem}.muted{color:#4a586c;line-height:1.5}
 label{display:grid;gap:.4rem;margin:1rem 0}input,button{font:inherit;padding:.72rem;border-radius:8px;border:1px solid #ced5e3}
 input{background:#fff;color:inherit}button{width:100%;background:#3e4f9f;color:#fff;cursor:pointer;font-weight:700}
+fieldset{border:0;padding:0;margin:0;min-width:0}button:disabled{opacity:.7;cursor:wait}
 .brand{font-weight:800}.blue{color:#225bc7}.form{display:none}.form.active{display:block}
 .switch{margin:1rem 0 .6rem;color:#4a586c;font-size:.9rem}.switch a{color:#364f9c;font-weight:700;text-decoration:underline}
 p[role=alert]{color:#b4233c;min-height:1.4rem;margin:.7rem 0}
@@ -43,6 +44,7 @@ button:active{transform:scale(.97)}
 <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
 <p role="alert"><!-- signin-error --></p>
 <button type="submit">Sign in</button>
+<p class="switch"><a href="/forgot-password">Forgot password?</a></p>
 <p class="switch">New here? <a href="#signup" data-tab="signup">Sign up</a></p>
 </form>
 <form id="signup" class="form" method="post" action="/signup">
@@ -54,18 +56,22 @@ button:active{transform:scale(.97)}
 <button type="submit">Create account</button>
 <p class="switch">Already have an account? <a href="#signin" data-tab="signin">Sign in</a></p>
 </form>
+<form id="forgot" class="form" method="post" action="/forgot-password">
+<label>Registered email<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+<p role="alert"><!-- forgot-error --></p>
+<button type="submit">Send reset link</button>
+<p class="switch"><a href="/login">Back to sign in</a></p>
+</form>
+<form id="reset" class="form" method="post" action="/reset-password">
+<fieldset hidden disabled>
+<label>New password<input name="password" type="password" autocomplete="new-password" minlength="10" maxlength="256" required></label>
+<label>Confirm new password<input name="confirm_password" type="password" autocomplete="new-password" minlength="10" maxlength="256" required></label>
+<button type="submit">Update password</button>
+</fieldset>
+<p role="alert"></p>
+<p class="switch"><a href="/forgot-password">Request a new reset link</a></p>
+<p class="switch"><a href="/login">Back to sign in</a></p>
+</form>
 </main>
-<script>
-function setAuthMode(mode){
-  const signup=mode==='signup';
-  document.querySelectorAll('.form').forEach(form=>form.classList.toggle('active',form.id===(signup?'signup':'signin')));
-  document.getElementById('auth-title').textContent=signup?'Create your account':'Welcome back';
-  document.getElementById('auth-intro').textContent=signup?'Use your email to create a student account.':'Sign in with your email to continue.';
-}
-setAuthMode(document.querySelector('.form.active')?.id||'signin');
-document.querySelectorAll('[data-tab]').forEach(link=>link.addEventListener('click',event=>{
-  event.preventDefault();
-  setAuthMode(link.dataset.tab);
-}));
-</script>
+<script src="/static/auth.js"></script>
 </body></html>

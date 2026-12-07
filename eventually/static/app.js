@@ -41,7 +41,7 @@ function saveCalendar(){
 }
 let campusCode='UKM', listMode=false;
 let mapCleanup=()=>{};
-let noticeTimer, registrationTimer;
+let noticeTimer, registrationTimer, proposalSessionTimer;
 const main=document.querySelector('main'),dialog=document.querySelector('dialog');
 const route=()=>location.hash.slice(1)||'discover';
 const eventById=id=>state.events.find(event=>event.id===id);
@@ -93,11 +93,16 @@ function calendarPage(){
 }
 const field=(label,html,full=false)=>'<label class="field'+(full?' full':'')+'">'+label+html+'</label>';
 const input=(name,value='',attrs='')=>'<input name="'+name+'" value="'+esc(value)+'" '+attrs+'>';
-function proposalForm(id){
+async function proposalForm(id){
   const old=eventById(id)||{};
   const student=data.me.role!=='admin';
+  const userId=student?data.me.id:'';
+  const session=student?await extendProposalSession(userId):null;
   const organiserRequired=student?' required':'';
-  showDialog(id?'Amend event proposal':'New event proposal','<form class="stack" data-form="proposal" data-id="'+esc(id)+'">'
+  const sessionWarning=student?'<div data-proposal-warning hidden><p class="note" data-proposal-status role="status"></p>'
+   +button('Keep working','extend-proposal-session')+' <a class="btn" href="/login" target="_blank" rel="noopener">Sign in in a new tab</a></div>':'';
+  showDialog(id?'Amend event proposal':'New event proposal','<form class="stack" data-form="proposal" data-id="'+esc(id)+'" data-proposal-user="'+esc(userId)+'">'
+  +sessionWarning
   +'<p class="note">Registration closes 2 minutes before the event starts.</p><div class="fields">'
   +field('Event title',input('title',old.title,'required maxlength="90"'),true)
   +field('University','<select name="university">'+opts(nations,old.university||data.me.university)+'</select>')
@@ -110,14 +115,40 @@ function proposalForm(id){
   +field('Capacity',input('capacity',old.capacity||'40','type="number" min="1" max="5000" required'))
   +field('Fee (RM)',input('fee',old.fee||'0','type="number" min="0" max="5000" step=".01" required'))
   +field('Student organiser’s name',input('organiser_name',old.organiser_name,'autocomplete="name" maxlength="90"'+organiserRequired))
-  +field('Student organiser’s contact number',input('contact',old.contact,'type="tel" autocomplete="tel" maxlength="'+(student?'30':'100')+'"'+organiserRequired))
+  +field('Student organiser’s contact number (Malaysia)',input('contact',old.contact,'type="tel" autocomplete="tel" placeholder="012-345 6789 or +60 12-345 6789" maxlength="'+(student?'30':'100')+'"'+organiserRequired))
   +field('Eligibility',input('eligibility',old.eligibility||'All Malaysian university students','required maxlength="160"'),true)
   +field('Event description','<textarea name="description" required maxlength="1200">'+esc(old.description)+'</textarea>',true)
   +field('External registration URL',input('formUrl',old.formUrl,'type="url" '+(id&&!old.formUrl?'':'required')),true)
   +field('Registration QR image','<input type="file" name="qr" accept="image/png,image/jpeg" '+(id?'':'required')+'>',true)
-  +field('Kertas kerja (PDF or DOCX, ≤ 5 MB)','<input name="paper" type="file" accept=".pdf,.docx" '+(id?'':'required')+'>'+(old.paper?'<small>Current file · '+esc(old.paper)+'</small>':''),true)
+  +field('Kertas kerja (PDF or DOCX, up to 4 MB)','<input name="paper" type="file" accept=".pdf,.docx" '+(id?'':'required')+'>'+(old.paper?'<small>Current file · '+esc(old.paper)+'</small>':''),true)
   +'</div><p class="note">Administrators can see the organiser’s contact number and download the proposal for review.</p><p class="note" data-error role="alert"></p><div><button class="btn primary">'+ (student?'Submit for review':'Save event') +'</button></div></form>');
+  if(session)watchProposalSession(dialog.querySelector('form'),session);
 }
+
+function extendProposalSession(userId){
+ return request('/api/session/event-proposal',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({user_id:userId})});
+}
+
+function watchProposalSession(form,{seconds_remaining,warning_seconds}){
+ clearTimeout(proposalSessionTimer);
+ const expiresAt=Date.now()+seconds_remaining*1000;
+ const warning=form.querySelector('[data-proposal-warning]');
+ const message=form.querySelector('[data-proposal-status]');
+ function tick(){
+  if(!form.isConnected||!dialog.open)return;
+  const remaining=Math.max(0,Math.ceil((expiresAt-Date.now())/1000));
+  warning.hidden=remaining>warning_seconds;
+  if(!warning.hidden){
+   const time=Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0');
+   message.textContent=remaining?'Your sign-in expires in '+time+'. Select Keep working for more time.'
+    :'Your sign-in expired. Sign in again in a new tab to keep this proposal open.';
+  }
+  if(remaining>0)proposalSessionTimer=setTimeout(tick,Math.max(1,remaining-warning_seconds)*1000);
+ }
+ tick();
+}
+dialog.addEventListener('close',()=>clearTimeout(proposalSessionTimer));
 
 let data, state, loadNumber=0, groupView='', groupKey='', categoryFilter='', historyTab='mine', profileId='', adminFilter='Submitted';
 const studentNav={discover:['Discover','explore'],calendar:['Calendar','calendar'],registrations:['My Events','ticket'],teams:['Find a Teammate','teams'],profile:['Profile','user']};
@@ -146,7 +177,20 @@ function motionSettings(){
  if(!window.Motion)return '';
  return section('Motion',button('Reduce motion','motion','','','aria-pressed="'+Motion.reduced()+'"')+'<p class="note">Turns off parallax, card tilt and spring animations on this device.</p>');
 }
-async function request(path,options){const res=await fetch(path,{...options,cache:'no-store'});let payload;try{payload=await res.json()}catch{throw Error('Your session may have expired. Reload and sign in again.')}if(!res.ok)throw Error(payload.error||'Request failed.');return payload}
+async function request(path,options){
+ let response;
+ try{response=await fetch(path,{...options,cache:'no-store'})}
+ catch{throw Error('Could not reach Eventually. Check your connection and try again.')}
+ if(response.status===401)throw Error('Sign in again to continue.');
+ if(response.status===413)throw Error('The file is too large. Proposal documents and certificates must be 4 MB or smaller.');
+ const payload=await response.json().catch(()=>null);
+ if(!response.ok||!payload){
+  if(typeof payload?.error==='string')throw Error(payload.error);
+  if(response.status>=500)throw Error('Eventually could not complete this request. Try again shortly.');
+  throw Error('Eventually returned an unexpected response. Try again.');
+ }
+ return payload;
+}
 async function refresh(draw=true){const version=++loadNumber;const next=await request('/api/state');if(version!==loadNumber)return;next.me.theme=next.me.theme==='light'?'light':'dark';data=next;restoreCalendar(data.me.id);state={events:data.events,registrations:Object.fromEntries(myParticipation().map(p=>[p.event_id,true]))};if(draw)render()}
 async function mutate(op,body={}){
  const result=await request('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,op})});
@@ -166,7 +210,15 @@ async function mutate(op,body={}){
  if(result.warning)toast(result.warning);
  return result;
 }
-async function upload(f,kind){if(!f?.size)return '';return (await request('/api/upload?kind='+kind,{method:'POST',headers:{'Content-Type':f.type,'X-File-Name':encodeURIComponent(f.name)},body:f})).id}
+function checkUploadSize(file,kind){
+ const limit=kind==='paper'||kind==='certificate'?4:2;
+ if(file?.size>limit*1024*1024)throw Error(file.name+' exceeds the '+limit+' MB file limit.');
+}
+async function upload(f,kind){
+ if(!f?.size)return '';
+ checkUploadSize(f,kind);
+ return (await request('/api/upload?kind='+kind,{method:'POST',headers:{'Content-Type':f.type,'X-File-Name':encodeURIComponent(f.name)},body:f})).id;
+}
 function setDrawer(open){
  document.body.classList.toggle('drawer-open',open);
  document.body.classList.toggle('drawer-closed',!open);
@@ -194,9 +246,9 @@ function render(){
   if(key==='settings')return '<button type="button" class="nav-link" data-action="settings">'+icon('settings')+'Settings</button>';
   const [label,glyph]=nav[key];return '<a href="#'+key+'" data-nav="'+key+'" class="nav-link '+(page===key?'active':'')+'">'+icon(glyph)+label+'</a>';
  }).join('')+'</div>').join('')+'</nav>';
- document.getElementById('crumb').textContent=nav[page]?.[0]||({event:'Event details',admin:'Administration'}[page]||'Discover');
+ document.getElementById('crumb').textContent=nav[page]?.[0]||({event:'Event details',admin:'Administration',account:'Profile'}[page]||'Discover');
  document.getElementById('account').innerHTML=button(avatar(me),'open-profile','','avatar-btn','aria-label="Open profile"')+(me.role==='admin'?'':button(icon('bell')+(data.unread?'<b class="badge">'+data.unread+'</b>':''),'notifications','','compact','aria-label="Notifications, '+data.unread+' unread"'));
- const renders={discover,calendar:calendarPage,event:eventPage,teams:me.role==='admin'?adminTeamsPage:teamsPage,registrations:me.role==='admin'?adminProposalsPage:myEvents,profile:me.role==='admin'?manageUsersPage:profilePage,admin:me.role==='admin'?adminProposalsPage:discover};
+ const renders={discover,calendar:calendarPage,event:eventPage,teams:me.role==='admin'?adminTeamsPage:teamsPage,registrations:me.role==='admin'?adminProposalsPage:myEvents,profile:me.role==='admin'?manageUsersPage:profilePage,account:profilePage,admin:me.role==='admin'?adminProposalsPage:discover};
  (renders[page]||discover)();
  const open=document.body.classList.contains('drawer-open'),toggle=document.querySelector('[data-action="drawer"]');
  toggle.setAttribute('aria-expanded',String(open));toggle.setAttribute('aria-label',open?'Close navigation':'Open navigation');
@@ -208,11 +260,11 @@ function guideSteps(){
  return data.me.role==='admin' ? [
   {target:'[data-guide-group="explore"]',title:'Explore events',body:'Discover campus events and use the calendar to plan by day, week, or month.'},
   {target:'[data-guide-group="management"]',title:'Manage campus activity',body:'Review student event proposals and browse the teams students have created.'},
-  {target:'[data-guide-group="account"]',title:'Manage accounts and settings',body:'Configure user profiles and roles. Settings contains appearance options and sign out.'}
+  {target:'[data-guide-group="account"]',title:'Manage accounts and settings',body:'Configure user profiles and roles. Select your avatar to open your own profile and sign out.'}
  ]:[
   {target:'[data-guide-group="explore"]',title:'Discover and plan',body:'Browse upcoming and ongoing campus events, then use the calendar to plan by day, week, or month.'},
   {target:'[data-guide-group="participate"]',title:'Join in',body:'Find a Teammate to join or request a team. My Events keeps your saved events and participation together.'},
-  {target:'[data-guide-group="account"]',title:'Your account',body:'Keep your profile current. Settings lets you change the theme, motion preferences, or sign out.'}
+  {target:'[data-guide-group="account"]',title:'Your account',body:'Open Profile to manage your details and sign out. Use Settings for theme and motion preferences.'}
  ];
 }
 function maybeStartGuide(){
@@ -313,7 +365,13 @@ function profileBody(p,own=false){
  return '<div class="profile-card panel stack">'+avatar(p)+heading(p.name,campus(p.university)?.[1]||'University not added')+(p.skills?'<p>Skills · '+esc(p.skills)+'</p>':'')+(p.interests?'<p>Interests · '+esc(p.interests)+'</p>':'')+(p.portfolio?'<p>'+esc(p.portfolio)+'</p>':'')+(p.linkedin_url?'<a class="btn" href="'+esc(p.linkedin_url)+'" target="_blank" rel="noopener">LinkedIn profile</a>':'')+'</div>'+section('Verified achievements',verified.map(x=>row(heading(x.result,eventById(x.event_id)?.title))).join('')||empty('No verified achievements yet.'))+(own?section('Participation history',myParticipation().filter(p=>eventById(p.event_id)&&phase(eventById(p.event_id))!=='upcoming').map(p=>row(heading(eventById(p.event_id).title,p.attendance_status||'Attendance unmarked'))).join('')||empty('No participation history yet.')):'');
 }
 function profilePage(){
- const me=data.me;main.innerHTML=pageTitle('Profile',me.name,'<div class="actions">'+button('Edit profile','edit-profile',me.id)+button('Change profile photo','change-photo')+button('Preview public profile','public-profile',me.id)+button('Print profile and history','print')+'</div>')+'<div class="stack">'+(!me.updated_at?'<p class="note no-print">Complete your profile so team hosts can see your university and skills.</p>':'')+profileBody(me,true)+'</div>';
+ const me=data.me;
+ const signOut='<form class="no-print" method="post" action="/logout" target="_top"><button class="btn" type="submit">Sign out</button></form>';
+ const profileActions='<div class="actions">'+button('Edit profile','edit-profile',me.id)+button('Change profile photo','change-photo')
+  +button('Preview public profile','public-profile',me.id)+button('Print profile and history','print')+signOut+'</div>';
+ main.innerHTML=pageTitle('Profile',me.name,profileActions)+'<div class="stack">'
+  +(!me.updated_at&&me.role==='student'?'<p class="note no-print">Complete your profile so team hosts can see your university and skills.</p>':'')
+  +profileBody(me,true)+'</div>';
 }
 function editProfile(id){
  const p=person(id),admin=data.me.role==='admin';
@@ -395,11 +453,11 @@ function adminPage(){adminProposalsPage()}
 function teamRoute(view,id=''){if(view==='group'){teamParentView=groupView;teamParentKey=groupKey}resetTab('teams');groupView=view;groupKey=id;render()}
 const actions={
  close:()=>dialog.close(),drawer:()=>setDrawer(!document.body.classList.contains('drawer-open')),'drawer-close':closeDrawer,
- settings:()=>{closeDrawer();showDialog('Settings',section('Personalisation',button('Dark mode','theme','dark','',data.me.theme==='dark'?'aria-pressed="true"':'')+button('Light mode','theme','light','',data.me.theme==='light'?'aria-pressed="true"':''))+motionSettings()+'<form method="post" action="/logout" target="_top"><button class="btn" type="submit">Sign out</button></form>')},
+ settings:()=>{closeDrawer();showDialog('Settings',section('Personalisation',button('Dark mode','theme','dark','',data.me.theme==='dark'?'aria-pressed="true"':'')+button('Light mode','theme','light','',data.me.theme==='light'?'aria-pressed="true"':''))+motionSettings())},
  theme:async id=>{await mutate('theme',{theme:id});data.me.theme=id;applyTheme(id);dialog.close();render()},
  motion:()=>{if(window.Motion){Motion.toggleReduced();actions.settings()}},
  'admin-view':id=>resetTab(id),admin:()=>resetTab('admin'),'my-profile':()=>resetTab('profile'),
- 'open-profile':()=>resetTab('profile'),'teams-back':()=>{if(groupView==='group'&&teamParentView){groupView=teamParentView;groupKey=teamParentKey}else{groupView='';groupKey=''}render();window.scrollTo(0,0)},
+ 'open-profile':()=>resetTab(data.me.role==='admin'?'account':'profile'),'teams-back':()=>{if(groupView==='group'&&teamParentView){groupView=teamParentView;groupKey=teamParentKey}else{groupView='';groupKey=''}render();window.scrollTo(0,0)},
  'hero-scroll':id=>document.getElementById(id)?.scrollIntoView({block:'start'}),spotlight:(id,trigger)=>window.Motion?.openEvent(id,trigger),print:()=>window.print(),
  notifications:async()=>{if(data.me.role==='admin')return;showDialog('Notifications',notificationsContent());await mutate('read');render()},
  filters:showFilters,clear:()=>{filters={search:'',state:'',university:'',category:'',when:''};if(dialog.open)dialog.close();render()},
@@ -422,7 +480,7 @@ const actions={
  track:async id=>{await mutate('track',{id});render();toast('Saved to My Events.')},
  untrack:id=>showDialog('Remove from My Events?',actionForm('untrack','<p>This removes your participation and achievement record for this event.</p>','Remove entry',id)),
  'history-tab':id=>{historyTab=id;render()},attendance:id=>showDialog('Record attendance',actionForm('attendance',field('Attendance','<select name="status">'+opts(['Attended','Not attended'],myParticipation().find(p=>p.event_id===id)?.attendance_status)+'</select>'),'Save attendance',id)),
- achievement:id=>showDialog('Add achievement',actionForm('achievement',field('Achievement or result',input('result','','required placeholder="Winner, finalist, runner-up…"'))+field('Certificate (PDF, JPEG or PNG, up to 5 MB)','<input type="file" required name="proof" accept="application/pdf,image/png,image/jpeg">'),'Submit for verification',id)),
+ achievement:id=>showDialog('Add achievement',actionForm('achievement',field('Achievement or result',input('result','','required placeholder="Winner, finalist, runner-up…"'))+field('Certificate (PDF, JPEG or PNG, up to 4 MB)','<input type="file" required name="proof" accept="application/pdf,image/png,image/jpeg">'),'Submit for verification',id)),
  participants:id=>{
   const e=eventById(id);
   const participants=data.participation.filter(p=>p.event_id===id&&p.registered_at);
@@ -456,6 +514,10 @@ const actions={
  join:async id=>{await mutate('join',{id});render();toast('You joined the team.')},leave:async id=>{await mutate('leave',{id});render()},
  'accept-member':async user=>{await mutate('approve',{id:groupKey,user});render()},'decline-member':async user=>{await mutate('reject',{id:groupKey,user});render()},
  proposal:proposalForm,'clear-admin':()=>{adminFilter='';render()},
+ 'extend-proposal-session':async (_id,control)=>{
+  const form=control.closest('form');
+  watchProposalSession(form,await extendProposalSession(form.dataset.proposalUser));
+ },
  'delete-event':id=>showDialog('Delete event?',actionForm('delete-event','<p>This removes the event from Discover, Calendar and saved events.</p>','Delete event',id)),
  review:id=>{
   const e=eventById(id);
@@ -501,7 +563,11 @@ document.addEventListener('submit',async ev=>{const f=ev.target,op=f.dataset.op|
  try{if(op==='filters'){Object.assign(filters,b);if(b.university)campusCode=b.university;else if(b.state)campusCode=campuses.find(c=>c[2]===b.state)[0];dialog.close();render();return}
  if(op==='profile'||op==='profile-photo'){b.avatar_url=await upload(b.photo,'avatar');delete b.photo}
  if(op==='achievement'){b.certificate=await upload(b.proof,'certificate');delete b.proof}
- if(op==='post'){b.qrKey=await upload(b.qr,'qr');b.fileKey=await upload(b.paper,'paper');b.paper=b.paper.name;delete b.qr}
+ if(op==='post'){
+  checkUploadSize(b.paper,'paper');
+  if(f.dataset.proposalUser)watchProposalSession(f,await extendProposalSession(f.dataset.proposalUser));
+  b.qrKey=await upload(b.qr,'qr');b.fileKey=await upload(b.paper,'paper');b.paper=b.paper.name;delete b.qr;
+ }
  if(op==='message')b.recipient=b.id;
  const result=await mutate(op,b);if(dialog.open)dialog.close();render();
  if(op==='delete-user')toast('User deleted.');

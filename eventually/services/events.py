@@ -5,26 +5,39 @@ import re
 from datetime import date, datetime, timedelta
 from urllib.parse import urlsplit
 
-from ..core import CATALOG, MYT, STATES, Service, identifier, require, utc
+from phonenumbers import NumberParseException, PhoneNumberFormat, format_number, is_valid_number_for_region, parse
+
+from ..core import CATALOG, MYT, STATES, AppError, Service, identifier, require, utc
 
 
 def registration_cutoff(starts):
     return starts - timedelta(minutes=2)
 
 
+def malaysian_contact(value):
+    contact = value.strip() if isinstance(value, str) else ""
+    message = "Enter a valid Malaysian contact number, such as 012-345 6789 or +60 12-345 6789."
+    require(re.fullmatch(r"\+?[0-9 ().-]{1,29}", contact), message)
+    try:
+        number = parse(contact, "MY")
+    except NumberParseException:
+        raise AppError(message) from None
+    require(is_valid_number_for_region(number, "MY"), message)
+    return format_number(number, PhoneNumberFormat.E164)
+
+
 def organiser_fields(payload, previous, *, admin):
     if admin:
         name = str(payload.get("organiser_name", "")).strip()[:90] or previous.get("organiser_name", "")
-        contact = str(payload.get("contact", "")).strip()[:100] or previous.get("contact", "")
+        old_contact = previous.get("contact", "")
+        contact = str(payload.get("contact", "")).strip() or old_contact
+        if contact != old_contact:
+            contact = malaysian_contact(contact)
     else:
         name = str(payload.get("organiser_name", "")).strip()
-        raw_contact = payload.get("contact", "")
-        contact = raw_contact.strip() if isinstance(raw_contact, str) else ""
         require(name and len(name) <= 90 and isinstance(payload.get("organiser_name"), str),
                 "Enter the student organiser’s name.")
-        digits = re.sub(r"[^0-9]", "", contact)
-        require(re.fullmatch(r"\+?[0-9 ().-]{1,29}", contact) and 7 <= len(digits) <= 15,
-                "Enter a valid student organiser contact number.")
+        contact = malaysian_contact(payload.get("contact"))
     return {"organiser_name": name, "contact": contact}
 
 
