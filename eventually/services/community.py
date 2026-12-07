@@ -22,12 +22,11 @@ class Teams(Service):
         event = self.event(b["event"])
         require(event["status"] == "Published" and event["ends"] > utc(), "Choose a current event.")
         capacity = int(b["capacity"])
-        require(2 <= capacity <= 20 and b["name"].strip() and b["mode"] in {"open","request"},
-                "Check the team details.")
+        require(2 <= capacity <= 20 and b["name"].strip(), "Check the team details.")
         key = identifier()
         self.db.execute("INSERT INTO teams VALUES(?,?,?,?,?,?,?,?)",
                         (key, event["id"], self.actor.id, b["name"].strip()[:60], capacity,
-                         b["mode"], b.get("skills","")[:400], b.get("about","")[:500]))
+                         "request", b.get("skills","")[:400], b.get("about","")[:500]))
         self.db.execute("INSERT INTO team_members(team_id,user_id,status) VALUES(?,?,'approved')",
                         (key, self.actor.id))
         return {"id": key}
@@ -54,9 +53,14 @@ class Teams(Service):
             count = self.one("SELECT count(*) AS n FROM team_members WHERE team_id=? AND status='approved'",
                              team["id"])["n"]
             require(count < team["capacity"], "The team is full.", 409)
-            status = "approved" if reviewing or team["join_mode"] == "open" else "pending"
+            status = "approved" if op == "approve" else "pending"
         self.db.execute("INSERT INTO team_members(team_id,user_id,status) VALUES(?,?,?) "
                         "ON CONFLICT(team_id,user_id) DO UPDATE SET status=excluded.status", (*criteria,status))
+        if op == "join":
+            body = str(b.get("body", "")).strip()
+            if body:
+                self.db.execute("INSERT INTO messages(id,sender_id,recipient_id,body) VALUES(?,?,?,?)",
+                                (identifier(), member, team["host_id"], f"Request to join {team['name']}: {body}"[:1000]))
         self.note(member if reviewing else team["host_id"], f"{team['name']} · membership {status}")
 
 

@@ -140,19 +140,33 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(self.clients["host"].get("/api/file/"+avatar).status_code,200)
         self.act("student","theme",theme="light")
         self.assertEqual(self.state("student")["me"]["theme"],"light")
-        for mode in ("open","request"):
-            team = self.act("host","host",event="event-7",capacity=2,name="Team",mode=mode)["id"]
-            self.assertIn(team,[t["id"] for t in self.state("student")["teams"]])
-            self.act("student","join",id=team)
-            if mode == "request":
-                self.act("student","approve",403,id=team,user=user)
-                self.act("host","reject",id=team,user=user)
-                self.act("student","join",id=team)
-                self.act("host","approve",id=team,user=user)
-            self.act("admin","join",409,id=team)
-            self.act("student","leave",id=team)
+        for legacy_mode in (False, True):
+            fields = {"mode": "open"} if legacy_mode else {}
+            team = self.act("host", "host", event="event-7", capacity=2, name="Team", **fields)["id"]
+            stored_team = next(t for t in self.state("student")["teams"] if t["id"] == team)
+            self.assertEqual(stored_team["join_mode"], "request")
+            if legacy_mode:
+                with self.store.transaction(write=True) as db:
+                    db.execute("UPDATE teams SET join_mode='open' WHERE id=?", (team,))
+
+            self.act("student", "join", id=team, status="approved")
+            host_state = self.state("host")
+            members = {m["user_id"]: m["status"] for m in host_state["members"] if m["team_id"] == team}
+            self.assertEqual(members, {host: "approved", user: "pending"})
+            self.assertGreater(host_state["unread"], 0)
+            self.act("student", "approve", 403, id=team, user=user)
+            self.act("admin", "approve", 403, id=team, user=user)
+            self.act("host", "reject", id=team, user=user)
+            self.act("student", "join", id=team, body="I'd like to join.")
+            self.assertEqual(self.state("host")["messages"][-1]["body"], "Request to join Team: I'd like to join.")
+            self.act("host", "approve", id=team, user=user)
+            approved = next(m for m in self.state("student")["members"]
+                            if m["team_id"] == team and m["user_id"] == user)
+            self.assertEqual(approved["status"], "approved")
+            self.act("admin", "join", 409, id=team)
+            self.act("student", "leave", id=team)
         self.act("student","message",recipient=host,body="Hello!")
-        self.assertEqual(self.state("host")["messages"][-1]["body"],"Hello!")
+        self.assertIn("Hello!", {message["body"] for message in self.state("host")["messages"]})
         self.assertGreater(self.state("host")["unread"],0)
         self.act("host","read")
         self.assertEqual(self.state("host")["unread"],0)

@@ -219,15 +219,16 @@ async function upload(f,kind){
  checkUploadSize(f,kind);
  return (await request('/api/upload?kind='+kind,{method:'POST',headers:{'Content-Type':f.type,'X-File-Name':encodeURIComponent(f.name)},body:f})).id;
 }
+const drawerViewport=window.matchMedia('(max-width: 820px)');
+const drawerToggle=document.querySelector('[data-action="drawer"]');
 function setDrawer(open){
+ open=open&&drawerViewport.matches;
  document.body.classList.toggle('drawer-open',open);
- document.body.classList.toggle('drawer-closed',!open);
- const sidebar=document.getElementById('sidebar');
- if(sidebar)sidebar.setAttribute('aria-hidden',String(!open));
- const toggle=document.querySelector('[data-action="drawer"]');
- if(toggle){toggle.setAttribute('aria-expanded',String(open));toggle.setAttribute('aria-label',open?'Close navigation':'Open navigation')}
+ drawerToggle.setAttribute('aria-expanded',String(open));
+ drawerToggle.setAttribute('aria-label',open?'Close navigation':'Open navigation');
 }
-function closeDrawer(){const wasOpen=document.body.classList.contains('drawer-open');setDrawer(false);if(wasOpen)document.querySelector('[data-action="drawer"]')?.focus()}
+function closeDrawer(){const wasOpen=document.body.classList.contains('drawer-open');setDrawer(false);if(wasOpen)drawerToggle.focus()}
+drawerViewport.addEventListener('change',()=>setDrawer(Boolean(activeGuide)));
 function resetTab(page){
  groupView='';groupKey='';profileId='';categoryFilter='';historyTab='mine';
  closeDrawer();
@@ -247,12 +248,10 @@ function render(){
   const [label,glyph]=nav[key];return '<a href="#'+key+'" data-nav="'+key+'" class="nav-link '+(page===key?'active':'')+'">'+icon(glyph)+label+'</a>';
  }).join('')+'</div>').join('')+'</nav>';
  document.getElementById('crumb').textContent=nav[page]?.[0]||({event:'Event details',admin:'Administration',account:'Profile'}[page]||'Discover');
+ document.getElementById('header-add-event').hidden=page!=='discover'||me.role==='admin';
  document.getElementById('account').innerHTML=button(avatar(me),'open-profile','','avatar-btn','aria-label="Open profile"')+(me.role==='admin'?'':button(icon('bell')+(data.unread?'<b class="badge">'+data.unread+'</b>':''),'notifications','','compact','aria-label="Notifications, '+data.unread+' unread"'));
  const renders={discover,calendar:calendarPage,event:eventPage,teams:me.role==='admin'?adminTeamsPage:teamsPage,registrations:me.role==='admin'?adminProposalsPage:myEvents,profile:me.role==='admin'?manageUsersPage:profilePage,account:profilePage,admin:me.role==='admin'?adminProposalsPage:discover};
  (renders[page]||discover)();
- const open=document.body.classList.contains('drawer-open'),toggle=document.querySelector('[data-action="drawer"]');
- toggle.setAttribute('aria-expanded',String(open));toggle.setAttribute('aria-label',open?'Close navigation':'Open navigation');
- document.getElementById('sidebar').setAttribute('aria-hidden',String(!open));
  if(window.Motion)Motion.afterRender(page);
  maybeStartGuide();
 }
@@ -263,7 +262,7 @@ function guideSteps(){
   {target:'[data-guide-group="account"]',title:'Manage accounts and settings',body:'Configure user profiles and roles. Select your avatar to open your own profile and sign out.'}
  ]:[
   {target:'[data-guide-group="explore"]',title:'Discover and plan',body:'Browse upcoming and ongoing campus events, then use the calendar to plan by day, week, or month.'},
-  {target:'[data-guide-group="participate"]',title:'Join in',body:'Find a Teammate to join or request a team. My Events keeps your saved events and participation together.'},
+  {target:'[data-guide-group="participate"]',title:'Join in',body:'Use Find a Teammate to request to join a team. My Events keeps your saved events and participation together.'},
   {target:'[data-guide-group="account"]',title:'Your account',body:'Open Profile to manage your details and sign out. Use Settings for theme and motion preferences.'}
  ];
 }
@@ -329,7 +328,8 @@ function finishGuide(){
  const {layer,key}=activeGuide;
  activeGuide=null;guideSeenFor=data.me.id;
  try{localStorage.setItem(key,'done')}catch{}
- layer.remove();closeDrawer();
+ layer.remove();
+ if(drawerViewport.matches)closeDrawer();else main.focus({preventScroll:true});
 }
 function eventPage(){
  const params=new URLSearchParams(location.search),e=eventById(params.get('event'));if(!e){main.innerHTML=empty('Event unavailable.');return}
@@ -393,7 +393,7 @@ const memberRows=t=>data.members.filter(m=>m.team_id===t.id&&m.status==='approve
 const membership=t=>data.members.find(m=>m.team_id===t.id&&m.user_id===data.me.id);
 const currentTeamForEvent=(eventId,exclude='')=>data.teams.find(t=>t.event_id===eventId&&t.id!==exclude&&membership(t)?.status==='approved');
 let teamParentView='',teamParentKey='';
-function teamCard(t){if(eventById(t.event_id)?.date<today)return '';const members=memberRows(t),m=data.me.role==='admin'?null:membership(t),free=members.length<t.capacity;return '<article class="panel stack '+(free?'recruiting':'')+'">'+heading(t.name,(person(t.host_id)?.name||'Host')+' - '+t.skills)+'<div class="inline">'+status(t.join_mode==='open'?'Open':'Request')+status(members.length+'/'+t.capacity+' members')+(m?.status==='approved'?status('You are in this team'):m?status(m.status):'')+'</div><progress max="'+t.capacity+'" value="'+members.length+'"></progress>'+button('View team','group',t.id)+'</article>'}
+function teamCard(t){if(eventById(t.event_id)?.date<today)return '';const members=memberRows(t),m=data.me.role==='admin'?null:membership(t),free=members.length<t.capacity;return '<article class="panel stack '+(free?'recruiting':'')+'">'+heading(t.name,(person(t.host_id)?.name||'Host')+' - '+t.skills)+'<div class="inline">'+status(members.length+'/'+t.capacity+' members')+(m?.status==='approved'?status('You are in this team'):m?.status==='pending'?status('Awaiting host approval'):m?status(m.status):'')+'</div><progress max="'+t.capacity+'" value="'+members.length+'"></progress>'+button('View team','group',t.id)+'</article>'}
 function teamList(id){const event=eventById(id);if(!event||event.date<today)return empty('Teams are unavailable for past events.');const teams=data.teams.filter(t=>t.event_id===id),n=teams.filter(t=>memberRows(t).length<t.capacity).length;return section(n+' '+(n===1?'team needs':'teams need')+' a teammate','<div class="cards">'+(teams.map(teamCard).join('')||empty('No teams yet.'))+'</div>'+(data.me.role==='admin'?'':button('Host a team','host',id)))}
 function teamChat(t){
  const messages=data.team_messages.filter(m=>m.team_id===t.id).map(m=>{const sender=person(m.sender_id),own=m.sender_id===data.me.id;return '<article class="team-message'+(own?' own':'')+'"><div class="team-message-head">'+button(avatar(sender),'public-profile',m.sender_id,'compact','aria-label="View '+esc(sender?.name||'member')+' profile"')+'<strong>'+esc(sender?.name||'Team member')+'</strong><small>'+esc(new Date(m.created_at).toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur'}))+'</small></div><p>'+esc(m.body)+'</p></article>'}).join('');
@@ -408,17 +408,18 @@ function teamsPage(){
   const people=memberRows(t).map(m=>row(heading(person(m.user_id)?.name,m.user_id===t.host_id?'Host':'Member'),button('View profile','public-profile',m.user_id))).join('');
   const requests=data.members.filter(m=>m.team_id===t.id&&m.status==='pending').map(m=>row(heading(person(m.user_id)?.name,'Request to join'),button('View profile','public-profile',m.user_id)+button('Approve','accept-member',m.user_id)+button('Decline','decline-member',m.user_id))).join('');
   let membershipAction='';
-  if(approved||m?.status==='pending')membershipAction=button(approved?'Leave team':'Cancel request','leave',t.id,'');
-  else {const other=currentTeamForEvent(t.event_id,t.id);membershipAction=other?'<p class="note">You are already in '+esc(other.name)+' for this event. Leave that team before joining another.</p>':full?status('Team is full'):button(t.join_mode==='open'?'Join this team':'Request to join',t.join_mode==='open'?'join':'request-join',t.id,'primary');}
-  body='<div class="stack">'+section(t.name,'<p>'+esc(t.about)+'</p><div class="inline">'+status(t.join_mode==='open'?'Open to join':'Request host approval')+status(memberRows(t).length+'/'+t.capacity+' members')+'</div>'+people+'<div class="actions">'+membershipAction+'</div>')+(host?section('Join requests',requests||empty('No pending requests.')):'')+(approved?teamChat(t):'')+'</div>';
- }else if(groupView==='mine')body=section('My teams',data.teams.filter(t=>['approved','pending'].includes(membership(t)?.status)).map(teamCard).join('')||empty('Join or host a team to see it here.'));
+  if(approved)membershipAction=button('Leave team','leave',t.id);
+  else if(m?.status==='pending')membershipAction=status('Awaiting host approval')+button('Cancel request','leave',t.id);
+  else {const other=currentTeamForEvent(t.event_id,t.id);membershipAction=other?'<p class="note">You are already in '+esc(other.name)+' for this event. Leave that team before joining another.</p>':full?status('Team is full'):button('Request to join','request-join',t.id,'primary');}
+  body='<div class="stack">'+section(t.name,'<p>'+esc(t.about)+'</p><div class="inline">'+status(memberRows(t).length+'/'+t.capacity+' members')+'</div>'+people+'<div class="actions">'+membershipAction+'</div>')+(host?section('Join requests',requests||empty('No pending requests.')):'')+(approved?teamChat(t):'')+'</div>';
+ }else if(groupView==='mine')body=section('My teams',data.teams.filter(t=>['approved','pending'].includes(membership(t)?.status)).map(teamCard).join('')||empty('Request to join or host a team to see it here.'));
  else if(groupView==='event')body=section(eventById(groupKey)?.title||'Event',teamList(groupKey));
  else if(groupView==='host-select')body=section('Choose an event',live().filter(e=>e.date>=today).map(e=>row(heading(e.title,dateText(e.date)+' - '+e.university),button('Host a team','host',e.id))).join('')||empty('No upcoming events are available for team hosting.'));
  else if(groupView==='host')body=section('Host a team',hostForm(groupKey));
  else body='<div class="toolbar"><select id="team-filter" aria-label="Event category">'+opts([['','All categories'],...categories],categoryFilter)+'</select>'+button('Clear filter','clear-team')+'</div>'+live().filter(e=>!categoryFilter||e.category===categoryFilter).sort(byDate).map(e=>{const n=data.teams.filter(t=>t.event_id===e.id&&memberRows(t).length<t.capacity).length;return row(heading(e.title,n+' recruiting '+(n===1?'team':'teams')+' - '+e.university),button('Find a team','event-teams',e.id))}).join('');
  main.innerHTML=(groupView?button('&lsaquo;','teams-back','','back-btn','aria-label="Back to team sections"'):'')+pageTitle('Find a Teammate','Find a team for a campus event.')+'<div class="stack">'+(groupView?'':navs)+body+'</div>';
 }
-function hostForm(id){return actionForm('host','<input type="hidden" name="event" value="'+esc(id)+'">'+field('Team name',input('name','','required maxlength="60"'))+field('Maximum members',input('capacity',3,'type="number" required min="2" max="20"'))+field('Joining policy','<select name="mode"><option value="open">Open to anyone</option><option value="request">Request first; host approves</option></select>')+field('Skills needed',input('skills'))+field('About the team','<textarea name="about" required maxlength="500"></textarea>'),'Publish team')}
+function hostForm(id){return actionForm('host','<input type="hidden" name="event" value="'+esc(id)+'">'+field('Team name',input('name','','required maxlength="60"'))+field('Maximum members',input('capacity',3,'type="number" required min="2" max="20"'))+field('Skills needed',input('skills'))+field('About the team','<textarea name="about" required maxlength="500"></textarea>'),'Publish team')}
 function messages(id,eventId=''){
  const p=person(id);
  if(!p)return;
@@ -438,10 +439,10 @@ function adminTeamsPage(){
  if(groupView==='group'){
   const t=data.teams.find(team=>team.id===groupKey);if(!t||eventById(t.event_id)?.date<today){main.innerHTML=empty('Team unavailable.');return}
   const event=eventById(t.event_id),people=memberRows(t).map(m=>row(heading(person(m.user_id)?.name,m.user_id===t.host_id?'Host':'Member'),button('View profile','public-profile',m.user_id))).join('');
-  main.innerHTML=button('&lsaquo;','teams-back','','back-btn','aria-label="Back to team list"')+pageTitle('List of Teams',event?.title||'Team details')+'<div class="stack">'+section(t.name,'<p>'+esc(t.about)+'</p><div class="inline">'+status(t.join_mode==='open'?'Open':'Request')+status(memberRows(t).length+'/'+t.capacity+' members')+'</div>'+people+(!people?empty('No team members are listed.'):'') )+'</div>';
+  main.innerHTML=button('&lsaquo;','teams-back','','back-btn','aria-label="Back to team list"')+pageTitle('List of Teams',event?.title||'Team details')+'<div class="stack">'+section(t.name,'<p>'+esc(t.about)+'</p><div class="inline">'+status(memberRows(t).length+'/'+t.capacity+' members')+'</div>'+people+(!people?empty('No team members are listed.'):'') )+'</div>';
   return;
  }
- const rows=data.teams.filter(t=>eventById(t.event_id)?.date>=today).map(t=>{const event=eventById(t.event_id);return row(heading(t.name,[event?.title,person(t.host_id)?.name,dateText(event?.date)].filter(Boolean).join(' - '))+status(t.join_mode==='open'?'Open':'Request')+status(memberRows(t).length+'/'+t.capacity+' members'),button('View team','group',t.id))}).join('');
+ const rows=data.teams.filter(t=>eventById(t.event_id)?.date>=today).map(t=>{const event=eventById(t.event_id);return row(heading(t.name,[event?.title,person(t.host_id)?.name,dateText(event?.date)].filter(Boolean).join(' - '))+status(memberRows(t).length+'/'+t.capacity+' members'),button('View team','group',t.id))}).join('');
  main.innerHTML=pageTitle('List of Teams','View student-hosted teams for current events.')+section('Teams',rows||empty('No teams are available for current events.'));
 }
 function manageUsersPage(){
@@ -452,7 +453,10 @@ function adminPage(){adminProposalsPage()}
 
 function teamRoute(view,id=''){if(view==='group'){teamParentView=groupView;teamParentKey=groupKey}resetTab('teams');groupView=view;groupKey=id;render()}
 const actions={
- close:()=>dialog.close(),drawer:()=>setDrawer(!document.body.classList.contains('drawer-open')),'drawer-close':closeDrawer,
+ close:()=>dialog.close(),drawer:()=>{
+  if(document.body.classList.contains('drawer-open')){closeDrawer();return}
+  setDrawer(true);document.querySelector('.drawer-dismiss').focus();
+ },'drawer-close':closeDrawer,
  settings:()=>{closeDrawer();showDialog('Settings',section('Personalisation',button('Dark mode','theme','dark','',data.me.theme==='dark'?'aria-pressed="true"':'')+button('Light mode','theme','light','',data.me.theme==='light'?'aria-pressed="true"':''))+motionSettings())},
  theme:async id=>{await mutate('theme',{theme:id});data.me.theme=id;applyTheme(id);dialog.close();render()},
  motion:()=>{if(window.Motion){Motion.toggleReduced();actions.settings()}},
@@ -510,8 +514,8 @@ const actions={
  },
  group:id=>teamRoute('group',id),mine:()=>teamRoute('mine'),'teams-home':()=>teamRoute(''),'event-teams':id=>teamRoute('event',id),
  'clear-team':()=>{categoryFilter='';render()},host:id=>{if(data.me.role==='admin'){toast('Administrators cannot host teams.');return}teamRoute(id?'host':'host-select',id||'')},message:id=>messages(id),
- 'request-join':id=>{const t=data.teams.find(team=>team.id===id);if(t)showDialog('Request to join '+t.name,actionForm('join',field('Message to host','<textarea name="body" required maxlength="850" placeholder="Tell the host why you would like to join"></textarea>'),'Send request',id))},
- join:async id=>{await mutate('join',{id});render();toast('You joined the team.')},leave:async id=>{await mutate('leave',{id});render()},
+ 'request-join':id=>{const t=data.teams.find(team=>team.id===id);if(t)showDialog('Request to join '+t.name,actionForm('join',field('Message to host (optional)','<textarea name="body" maxlength="850" placeholder="Tell the host why you would like to join"></textarea>'),'Send request',id))},
+ leave:async id=>{await mutate('leave',{id});render()},
  'accept-member':async user=>{await mutate('approve',{id:groupKey,user});render()},'decline-member':async user=>{await mutate('reject',{id:groupKey,user});render()},
  proposal:proposalForm,'clear-admin':()=>{adminFilter='';render()},
  'extend-proposal-session':async (_id,control)=>{
