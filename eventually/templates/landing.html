@@ -8,6 +8,29 @@
       content="Explore university events, calendars, teams and student profiles across Malaysia."
     />
     <meta name="theme-color" content="#f5f6fa" />
+    <!-- Android app embedded mode: opt in only for the native app or ?app=1. -->
+    <script>
+      (function () {
+        try {
+          var forced = new URLSearchParams(location.search).get("app") === "1";
+          if (forced) sessionStorage.setItem("eventually-app", "1");
+          var on = /EventuallyApp\/\d/.test(navigator.userAgent) || forced || sessionStorage.getItem("eventually-app") === "1";
+          if (!on) return;
+          document.documentElement.setAttribute("data-app", "android");
+          if (localStorage.getItem("eventually-motion") === null) localStorage.setItem("eventually-motion", "reduced");
+          var css = document.createElement("link");
+          css.rel = "stylesheet";
+          css.href = "/static/embed.css";
+          document.head.appendChild(css);
+          var js = document.createElement("script");
+          js.src = "/static/embed.js";
+          document.head.appendChild(js);
+        } catch (e) {}
+      })();
+    </script>
+    <style>
+      html[data-app="android"] :is(.topbar, .sidebar, .drawer-scrim, footer, .skip) { display: none !important; }
+    </style>
     <title>Eventually. — University events across Malaysia</title>
     <!-- Appearance: shared colour tokens and component styles. -->
     <style>

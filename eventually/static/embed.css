@@ -1,0 +1,220 @@
+/*
+ * Eventually. - Android embedded mode.
+ * Every rule is scoped to html[data-app="android"], which landing.html only sets for the
+ * Android app (user agent "EventuallyApp/x") or ?app=1. Normal browser visits never match.
+ *
+ * The native Android shell supplies the top bar, bottom tab bar, Settings and Notifications,
+ * so the web header, drawer, footer, landing hero, 3D map and guided tour are removed here.
+ */
+
+html[data-app="android"] {
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: contain;
+  scroll-behavior: auto;
+}
+
+/* ---- Chrome handled natively ------------------------------------------------------------ */
+html[data-app="android"] :is(.topbar, .sidebar, .drawer-scrim, footer, .skip, .guide-layer),
+html[data-app="android"] [data-action="print"],
+html[data-app="android"] [data-action="drawer"] {
+  display: none !important;
+}
+
+/* ---- Desktop-only marketing blocks on Discover ------------------------------------------ */
+html[data-app="android"] :is(section.hero, section.welcome, section.cta, .map-wrap, .map-shell, .countbox) {
+  display: none !important;
+}
+
+/* ---- Layout ------------------------------------------------------------------------------ */
+html[data-app="android"] main {
+  margin: 0;
+  max-width: none;
+  padding: 12px 14px 28px;
+}
+
+html[data-app="android"] .workspace {
+  min-height: 100vh;
+}
+
+/* The native top bar already names the page, so drop the web page title and summary
+   and keep only the page actions (for example "Add Event"). */
+html[data-app="android"] main > .intro {
+  margin-bottom: 12px;
+}
+html[data-app="android"] main > .intro > div:first-child {
+  display: none;
+}
+html[data-app="android"] main > .intro:not(:has(.btn, button, a)) {
+  display: none;
+}
+html[data-app="android"] main > .intro .actions {
+  margin-top: 0;
+}
+
+/* ---- Discover: search stays at the top while the feed scrolls --------------------------- */
+html[data-app="android"] .toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  flex-wrap: nowrap;
+  gap: 8px;
+  margin: -12px -14px 10px;
+  padding: 10px 14px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: var(--bg);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+html[data-app="android"] .toolbar::-webkit-scrollbar {
+  display: none;
+}
+html[data-app="android"] .toolbar :is(.btn, select) {
+  flex: 0 0 auto;
+}
+html[data-app="android"] .toolbar .search {
+  flex: 1 0 200px;
+  min-width: 200px;
+}
+
+html[data-app="android"] .section-title {
+  margin: 18px 0 10px;
+}
+
+/* One large card per row, like a social feed. */
+html[data-app="android"] .cards {
+  grid-template-columns: 1fr;
+  gap: 16px;
+}
+html[data-app="android"] .card {
+  border-radius: 18px;
+}
+html[data-app="android"] .poster {
+  height: 148px;
+  padding: 18px;
+}
+html[data-app="android"] .card .actions .btn {
+  min-height: 42px;
+}
+
+/* ---- Touch targets ----------------------------------------------------------------------- */
+html[data-app="android"] .btn {
+  min-height: 42px;
+  border-radius: 12px;
+}
+html[data-app="android"] .btn.compact {
+  min-height: 38px;
+}
+html[data-app="android"] :is(input, select, textarea) {
+  min-height: 44px;
+  font-size: 16px; /* stops Android from zooming into focused fields */
+}
+
+/* ---- Dialogs become bottom sheets -------------------------------------------------------- */
+html[data-app="android"] dialog {
+  width: 100%;
+  max-width: none;
+  max-height: 88vh;
+  max-height: 88dvh;
+  margin: auto 0 0;
+  padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  border-radius: 22px 22px 0 0;
+  overflow-y: auto;
+}
+html[data-app="android"] dialog[open] {
+  animation: embed-sheet-up 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes embed-sheet-up {
+  from {
+    transform: translateY(32px);
+    opacity: 0;
+  }
+}
+
+html[data-app="android"] dialog section.stack {
+  gap: 10px;
+  margin-top: 16px;
+}
+html[data-app="android"] dialog section.stack > h2 {
+  font-size: 1.05rem;
+}
+html[data-app="android"] dialog section.stack > .btn,
+html[data-app="android"] dialog form[action="/logout"] .btn {
+  width: 100%;
+  justify-content: center;
+}
+
+html[data-app="android"] #toast {
+  left: 14px;
+  right: 14px;
+  bottom: 14px;
+  text-align: center;
+}
+
+/* ---- Calendar fits a phone ---------------------------------------------------------------- */
+html[data-app="android"] .calendar-grid {
+  gap: 3px;
+}
+html[data-app="android"] .day {
+  min-height: 58px;
+  padding: 4px;
+}
+
+/* ---- My Events empty state ---------------------------------------------------------------- */
+html[data-app="android"] .embed-empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 48px 22px 32px;
+  text-align: center;
+}
+html[data-app="android"] .embed-empty svg {
+  width: 148px;
+  height: 148px;
+  margin-bottom: 6px;
+  overflow: visible;
+}
+html[data-app="android"] .embed-empty .tk-body {
+  fill: var(--panel);
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+html[data-app="android"] .embed-empty .tk-line {
+  stroke: var(--line);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 3 6;
+  fill: none;
+}
+html[data-app="android"] .embed-empty .tk-spark {
+  fill: var(--mint);
+}
+html[data-app="android"] .embed-empty .tk-float {
+  transform-origin: 74px 74px;
+  animation: embed-float 4.5s ease-in-out infinite;
+}
+@keyframes embed-float {
+  50% {
+    transform: translateY(-6px) rotate(-3deg);
+  }
+}
+html[data-app="android"][data-motion="reduced"] .embed-empty .tk-float {
+  animation: none;
+}
+html[data-app="android"] .embed-empty h2 {
+  font-size: 1.55rem;
+  letter-spacing: -0.04em;
+  line-height: 1.12;
+}
+html[data-app="android"] .embed-empty p {
+  max-width: 28ch;
+  color: var(--muted);
+}
+html[data-app="android"] .embed-empty .actions {
+  flex-direction: column;
+  align-items: stretch;
+  width: min(100%, 280px);
+  margin-top: 14px;
+}
