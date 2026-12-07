@@ -7,13 +7,14 @@ FORMATS = {
     "certificate": IMAGES | {"application/pdf"},
     "paper": {"application/pdf","application/vnd.openxmlformats-officedocument.wordprocessingml.document"},
 }
+SIZE_LIMIT_MB = {"avatar": 2, "qr": 5, "certificate": 4, "paper": 4}
 
 
 class Files(Service):
     @staticmethod
     def limit(kind, mime):
         require(mime in FORMATS.get(kind,set()), "Unsupported file type.")
-        return (2 if kind in {"avatar","qr"} else 4) * 1024 * 1024
+        return SIZE_LIMIT_MB[kind] * 1024 * 1024
 
     def store(self, kind, mime, name, body):
         require(0 < len(body) <= self.limit(kind,mime), "File is empty or too large.")

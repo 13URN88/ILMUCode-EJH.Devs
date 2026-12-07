@@ -54,6 +54,20 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(response.status_code, 413)
         self.assertEqual(response.json(), {"error": "File too large."})
 
+    def test_registration_qr_upload_accepts_up_to_five_mb(self):
+        client = self.clients["student"]
+        payload = b"x" * (5 * 1024 * 1024)
+        headers = {**self.origin, "Content-Type": "image/png"}
+
+        accepted = client.post("/api/upload?kind=qr", content=payload, headers=headers)
+        self.assertEqual(accepted.status_code, 200, accepted.text)
+        image = client.get("/api/file/" + accepted.json()["id"])
+        self.assertEqual(image.status_code, 200)
+        self.assertEqual(image.content, payload)
+
+        rejected = client.post("/api/upload?kind=qr", content=payload + b"x", headers=headers)
+        self.assertEqual(rejected.status_code, 413)
+
     def test_proposal_session_grace_extends_only_an_active_student_session(self):
         student = self.clients["student"]
         student_id = self.state("student")["me"]["id"]

@@ -120,7 +120,7 @@ async function proposalForm(id){
   +field('Eligibility',input('eligibility',old.eligibility||'All Malaysian university students','required maxlength="160"'),true)
   +field('Event description','<textarea name="description" required maxlength="1200">'+esc(old.description)+'</textarea>',true)
   +field('External registration URL',input('formUrl',old.formUrl,'type="url" '+(id&&!old.formUrl?'':'required')),true)
-  +field('Registration QR image','<input type="file" name="qr" accept="image/png,image/jpeg" '+(id?'':'required')+'>',true)
+  +field('Registration QR image (PNG or JPEG, up to '+uploadLimitMB.qr+' MB)','<input type="file" name="qr" accept="image/png,image/jpeg" '+(id?'':'required')+'>',true)
   +field('Kertas kerja (PDF or DOCX, up to 4 MB)','<input name="paper" type="file" accept=".pdf,.docx" '+(id?'':'required')+'>'+(old.paper?'<small>Current file · '+esc(old.paper)+'</small>':''),true)
   +'</div><p class="note">Administrators can see the organiser’s contact number and download the proposal for review.</p><p class="note" data-error role="alert"></p><div><button class="btn primary">'+ (student?'Submit for review':'Save event') +'</button></div></form>');
   if(session)watchProposalSession(dialog.querySelector('form'),session);
@@ -194,7 +194,7 @@ async function request(path,options){
  try{response=await fetch(path,{...options,cache:'no-store'})}
  catch{throw Error('Could not reach Eventually. Check your connection and try again.')}
  if(response.status===401)throw Error('Sign in again to continue.');
- if(response.status===413)throw Error('The file is too large. Proposal documents and certificates must be 4 MB or smaller.');
+ if(response.status===413)throw Error('The file is too large to upload.');
  const payload=await response.json().catch(()=>null);
  if(!response.ok||!payload){
   if(typeof payload?.error==='string')throw Error(payload.error);
@@ -222,14 +222,37 @@ async function mutate(op,body={}){
  if(result.warning)toast(result.warning);
  return result;
 }
+const bytesPerMB=1024*1024;
+const uploadLimitMB={avatar:2,qr:5,certificate:4,paper:4};
 function checkUploadSize(file,kind){
- const limit=kind==='paper'||kind==='certificate'?4:2;
- if(file?.size>limit*1024*1024)throw Error(file.name+' exceeds the '+limit+' MB file limit.');
+ const limit=uploadLimitMB[kind];
+ if(file?.size>limit*bytesPerMB)throw Error(file.name+' exceeds the '+limit+' MB file limit.');
 }
-async function upload(f,kind){
- if(!f?.size)return '';
- checkUploadSize(f,kind);
- return (await request('/api/upload?kind='+kind,{method:'POST',headers:{'Content-Type':f.type,'X-File-Name':encodeURIComponent(f.name)},body:f})).id;
+async function prepareQrImage(file){
+ // Keep uploads and the resulting image responses below Vercel's default payload limit.
+ const payloadLimit=4*bytesPerMB;
+ if(file.size<=payloadLimit)return file;
+ if(!['image/png','image/jpeg'].includes(file.type))throw Error('Choose a PNG or JPEG for the registration QR image.');
+ const image=await createImageBitmap(file).catch(()=>{throw Error('The registration QR image could not be opened. Choose a valid PNG or JPEG.')});
+ try{
+  const canvas=document.createElement('canvas');
+  const scale=Math.min(1,2048/Math.max(image.width,image.height));
+  canvas.width=Math.max(1,Math.round(image.width*scale));
+  canvas.height=Math.max(1,Math.round(image.height*scale));
+  const context=canvas.getContext('2d',{alpha:false});
+  context.fillStyle='#fff';
+  context.fillRect(0,0,canvas.width,canvas.height);
+  context.drawImage(image,0,0,canvas.width,canvas.height);
+  const jpeg=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.9));
+  if(!jpeg||jpeg.size>payloadLimit)throw Error('The registration QR image could not be resized for upload. Choose a smaller image.');
+  return new File([jpeg],file.name.replace(/\.[^.]+$/,'')+'.jpg',{type:jpeg.type});
+ }finally{image.close()}
+}
+async function upload(file,kind){
+ if(!file?.size)return '';
+ checkUploadSize(file,kind);
+ const body=kind==='qr'?await prepareQrImage(file):file;
+ return (await request('/api/upload?kind='+kind,{method:'POST',headers:{'Content-Type':body.type,'X-File-Name':encodeURIComponent(body.name)},body})).id;
 }
 const drawerViewport=window.matchMedia('(max-width: 820px)');
 const drawerToggle=document.querySelector('[data-action="drawer"]');
@@ -601,6 +624,7 @@ document.addEventListener('submit',async ev=>{const f=ev.target,op=f.dataset.op|
  if(op==='profile'||op==='profile-photo'){b.avatar_url=await upload(b.photo,'avatar');delete b.photo}
  if(op==='achievement'){b.certificate=await upload(b.proof,'certificate');delete b.proof}
  if(op==='post'){
+  checkUploadSize(b.qr,'qr');
   checkUploadSize(b.paper,'paper');
   if(f.dataset.proposalUser)watchProposalSession(f,await extendProposalSession(f.dataset.proposalUser));
   b.qrKey=await upload(b.qr,'qr');b.fileKey=await upload(b.paper,'paper');b.paper=b.paper.name;delete b.qr;
