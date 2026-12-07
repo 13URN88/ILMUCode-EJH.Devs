@@ -105,7 +105,9 @@ async function proposalForm(id){
   +sessionWarning
   +'<p class="note">Registration closes 2 minutes before the event starts.</p><div class="fields">'
   +field('Event title',input('title',old.title,'required maxlength="90"'),true)
-  +field('University','<select name="university">'+opts(nations,old.university||data.me.university)+'</select>')
+  +field(student?'Student organiser name (required)':'Student organiser name',input('organiser_name',old.organiser_name,'autocomplete="name" placeholder="Enter full name" maxlength="90"'+organiserRequired),true)
+  +field(student?'Student organiser contact number (Malaysia, required)':'Student organiser contact number (Malaysia)',input('contact',old.contact,'type="tel" autocomplete="tel" placeholder="012-345 6789 or +60 12-345 6789" maxlength="'+(student?'30':'100')+'"'+organiserRequired),true)
+  +field('University','<select name="university">'+opts(nations,old.university||data.me.university)+'</select>',true)
   +field('Category','<select name="category">'+opts(categories,old.category)+'</select>')
   +field('Student association',input('association',old.association,'required maxlength="100"'))
   +field('Venue',input('venue',old.venue,'required maxlength="100"'))
@@ -114,8 +116,6 @@ async function proposalForm(id){
   +field('End date and time (MYT)',input('end',old.ends?new Date(Date.parse(old.ends)+28800000).toISOString().slice(0,16):offset(today,7)+'T12:00','type="datetime-local" required'))
   +field('Capacity',input('capacity',old.capacity||'40','type="number" min="1" max="5000" required'))
   +field('Fee (RM)',input('fee',old.fee||'0','type="number" min="0" max="5000" step=".01" required'))
-  +field('Student organiser’s name',input('organiser_name',old.organiser_name,'autocomplete="name" maxlength="90"'+organiserRequired))
-  +field('Student organiser’s contact number (Malaysia)',input('contact',old.contact,'type="tel" autocomplete="tel" placeholder="012-345 6789 or +60 12-345 6789" maxlength="'+(student?'30':'100')+'"'+organiserRequired))
   +field('Eligibility',input('eligibility',old.eligibility||'All Malaysian university students','required maxlength="160"'),true)
   +field('Event description','<textarea name="description" required maxlength="1200">'+esc(old.description)+'</textarea>',true)
   +field('External registration URL',input('formUrl',old.formUrl,'type="url" '+(id&&!old.formUrl?'':'required')),true)
@@ -560,6 +560,7 @@ document.addEventListener('change',ev=>{const t=ev.target;if(t.name==='state'&&d
  if(t.dataset.cal)calendar[t.dataset.cal]=t.type==='checkbox'?t.checked:t.value;else if(t.id==='team-filter')categoryFilter=t.value;else if(t.id==='admin-filter')adminFilter=t.value;else return;render()});
 document.addEventListener('input',ev=>{if(ev.target.id==='event-search'){filters.search=ev.target.value;const pos=ev.target.selectionStart;render();const s=document.getElementById('event-search');s.focus();s.setSelectionRange(pos,pos)}});
 document.addEventListener('submit',async ev=>{const f=ev.target,op=f.dataset.op||(f.dataset.form==='proposal'?'post':'');if(!op)return;ev.preventDefault();const submit=f.querySelector('button:not([type]),[type=submit]');if(submit.disabled)return;submit.disabled=true;const b=Object.fromEntries(new FormData(f));b.id=f.dataset.id||'';
+ let keepProposalOpen=false;
  try{if(op==='filters'){Object.assign(filters,b);if(b.university)campusCode=b.university;else if(b.state)campusCode=campuses.find(c=>c[2]===b.state)[0];dialog.close();render();return}
  if(op==='profile'||op==='profile-photo'){b.avatar_url=await upload(b.photo,'avatar');delete b.photo}
  if(op==='achievement'){b.certificate=await upload(b.proof,'certificate');delete b.proof}
@@ -569,15 +570,19 @@ document.addEventListener('submit',async ev=>{const f=ev.target,op=f.dataset.op|
   b.qrKey=await upload(b.qr,'qr');b.fileKey=await upload(b.paper,'paper');b.paper=b.paper.name;delete b.qr;
  }
  if(op==='message')b.recipient=b.id;
- const result=await mutate(op,b);if(dialog.open)dialog.close();render();
+ const result=await mutate(op,b);const keepOpen=f.dataset.form==='proposal'&&op==='post';if(dialog.open&&!keepOpen)dialog.close();render();
  if(op==='delete-user')toast('User deleted.');
  if(op==='delete-event')toast('Event removed from Discover and Calendar.');
  if(op==='message-organiser'){
   messages(result.recipient,b.id);
   if(!result.warning)toast('Message sent to the organiser.');
  }
- if(op==='profile-photo')toast('Profile photo updated.');if(op==='register')toast(result.status==='Waitlisted'?'The event is full. You are on the waitlist.':'Registration recorded in My Events.');if(op==='profile'&&data.me.role!=='admin')actions['public-profile'](b.id);if(op==='profile'&&data.me.role==='admin')toast('User updated.');if(op==='host')teamRoute('group',result.id);if(op==='join'){if(groupView==='group'&&groupKey===b.id)render();else teamRoute('group',b.id);toast('Your team request was sent.')}if(op==='team-message')toast('Message sent to your team.');if(op==='message')messages(b.recipient);if(op==='post')toast(data.me.role==='admin'?'Event saved.':'Proposal submitted. See My Organized Programs for its review status.');
- }catch(e){const err=f.querySelector('[data-error]');if(err)err.textContent=e.message;else toast(e.message)}finally{submit.disabled=false}});
+ if(op==='profile-photo')toast('Profile photo updated.');if(op==='register')toast(result.status==='Waitlisted'?'The event is full. You are on the waitlist.':'Registration recorded in My Events.');if(op==='profile'&&data.me.role!=='admin')actions['public-profile'](b.id);if(op==='profile'&&data.me.role==='admin')toast('User updated.');if(op==='host')teamRoute('group',result.id);if(op==='join'){if(groupView==='group'&&groupKey===b.id)render();else teamRoute('group',b.id);toast('Your team request was sent.')}if(op==='team-message')toast('Message sent to your team.');if(op==='message')messages(b.recipient);if(op==='post'){
+  const message=data.me.role==='admin'?'Event saved.':'Proposal submitted. See My Organized Programs for its review status.';
+  toast(message);
+  if(keepOpen){const status=f.querySelector('[data-error]');if(status){status.setAttribute('role','status');status.textContent=message+' You can close this form when finished.'}submit.textContent=data.me.role==='admin'?'Saved':'Submitted';keepProposalOpen=true}
+ }
+ }catch(e){const err=f.querySelector('[data-error]');if(err)err.textContent=e.message;else toast(e.message)}finally{submit.disabled=keepProposalOpen}});
 window.addEventListener('hashchange',()=>{closeDrawer();render()});
 window.addEventListener('popstate',()=>{closeDrawer();render()});
 const skeletonShape=kind=>'<div class="skeleton-shape '+kind+'"></div>';
