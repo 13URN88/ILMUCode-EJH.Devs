@@ -57,6 +57,7 @@ function toast(message){
 }
 function go(page){if(route()===page)render();else location.hash=page;}
 function showDialog(title,body){
+  dialog.classList.remove('proposal-review-dialog');
   dialog.innerHTML='<div class="row dialog-head"><h2 id="dialog-title">'+esc(title)+'</h2>'+button('Close','close','','compact')+'</div>'+body;
   if(!dialog.open)dialog.showModal();
 }
@@ -442,7 +443,11 @@ function messages(id,eventId=''){
 }
 function notificationsContent(){if(data.me.role==='admin')return section('Updates',empty('No administrator requests are available.'));const senders=[...new Set(data.messages.map(m=>m.sender_id===data.me.id?m.recipient_id:m.sender_id))];return section('Updates',data.notes.map(x=>row(heading(x.message,x.created_at+' UTC'))).join('')||empty('No notifications yet.'))+section('Inbox',senders.map(id=>button(esc(person(id)?.name),'message',id)).join('')||empty('No messages yet.'))}
 function adminProposalsPage(){
- const proposals=state.events.filter(e=>!adminFilter||e.status===adminFilter).sort(byDate).map(e=>row(heading(e.title,[person(e.owner)?.name,dateText(e.date),e.university].filter(Boolean).join(' - '))+status(e.status),button('Review details','review',e.id)+button('Edit proposal','proposal',e.id)+button('Delete event','delete-event',e.id))).join('');
+ const proposals=state.events.filter(e=>!adminFilter||e.status===adminFilter).sort(byDate).map(e=>{
+  const subtitle=[person(e.owner)?.name,dateText(e.date),e.university].filter(Boolean).join(' - ');
+  const edit=['Published','Approved'].includes(e.status)?button('Edit event','proposal',e.id):'';
+  return row(heading(e.title,subtitle)+status(e.status),button('Review details','review',e.id)+edit+button('Delete event','delete-event',e.id));
+ }).join('');
  main.innerHTML=pageTitle('Events and Proposals','Review proposals and manage published events.')+'<div class="stack"><div class="toolbar"><select id="admin-filter" aria-label="Event status">'+opts([['','All statuses'],'Submitted','Needs amendments','Published','Rejected'],adminFilter)+'</select>'+button('Clear filter','clear-admin')+'</div>'+section('Events',proposals||empty('No events match this status.'))+'</div>';
 }
 function adminTeamsPage(){
@@ -532,25 +537,41 @@ const actions={
  'delete-event':id=>showDialog('Delete event?',actionForm('delete-event','<p>This removes the event from Discover, Calendar and saved events.</p>','Delete event',id)),
  review:id=>{
   const e=eventById(id);
+  if(!e)return;
   const rows=[
-    ['Student organiser',e.organiser_name||person(e.owner)?.name],['Association',e.association],['Campus',campus(e.university)?.[1]],
-    ['Venue',e.venue],['Starts',e.starts?new Date(e.starts).toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur'}):''],
+    ['Organiser',e.organiser_name||person(e.owner)?.name],['Association',e.association],['Campus',campus(e.university)?.[1]],
+    ['Category',e.category],['Venue',e.venue],
+    ['Starts',e.starts?new Date(e.starts).toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur'}):''],
     ['Ends',e.ends?new Date(e.ends).toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur'}):''],
-    ['Eligibility',e.eligibility],['Organiser contact number',e.contact],
-    ['Fee','RM '+(e.fee||0)],['Capacity',e.capacity],['Status',e.status]
+    ['Eligibility',e.eligibility],['Organiser contact',e.contact],
+    ['Fee','RM '+(e.fee||0)],['Capacity',e.capacity]
   ];
-  const proposal=e.fileKey
-   ?'<a class="btn" target="_blank" rel="noopener" href="'+fileHref(e.fileKey)+'?inline=true">Open proposal</a> <a class="btn" href="'+fileHref(e.fileKey)+'">Download proposal</a>'
-   :'<p>No proposal document submitted.</p>';
+  const facts='<dl class="review-facts">'+rows.map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(value||'Not provided')+'</dd></div>').join('')+'</dl>';
+  const qr=e.qrKey
+   ?'<figure class="review-qr"><figcaption>Registration QR code</figcaption><a href="'+fileHref(e.qrKey)+'" target="_blank" rel="noopener"><img src="'+fileHref(e.qrKey)+'" alt="Registration QR code for '+esc(e.title)+'"></a></figure>'
+   :'<div class="review-empty"><h4>Registration QR code</h4><p class="note">No QR image was submitted.</p></div>';
   const registration=e.formUrl&&/^https:\/\//i.test(e.formUrl)
-   ?'<a class="btn" target="_blank" rel="noopener noreferrer" href="'+esc(e.formUrl)+'">Open submitted registration URL</a>'
-   :'<p>No registration link submitted.</p>';
+   ?'<a class="btn" target="_blank" rel="noopener noreferrer" href="'+esc(e.formUrl)+'">Open registration URL</a>'
+   :'<p class="note">No external registration URL was submitted.</p>';
+  const proposal=e.fileKey
+   ?'<div class="review-file"><h4>Proposal document</h4><p class="note">'+esc(e.paper||'Review the submitted document.')+'</p><div class="actions"><a class="btn" target="_blank" rel="noopener" href="'+fileHref(e.fileKey)+'?inline=true">Open document</a><a class="btn" href="'+fileHref(e.fileKey)+'">Download</a></div></div>'
+   :'<div class="review-file"><h4>Proposal document</h4><p class="note">No proposal document was submitted.</p></div>';
+  const history=(e.history||[]).length
+   ?'<ol class="review-history">'+e.history.map(h=>'<li><div><strong>'+esc(h.action)+'</strong><time>'+esc(h.at?new Date(h.at).toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur'}):'')+'</time></div>'+(h.actor?'<p class="note">'+esc(h.actor)+'</p>':'')+(h.reason?'<p>'+esc(h.reason)+'</p>':'')+'</li>').join('')+'</ol>'
+   :'<p class="note">No review history yet.</p>';
   const reviewable=['Submitted','Needs amendments'].includes(e.status);
-  showDialog('Review · '+e.title,'<p>'+esc(e.description)+'</p><dl>'+rows.map(([label,value])=>'<dt><strong>'+esc(label)+'</strong></dt><dd>'+esc(value||'—')+'</dd>').join('')+'</dl>'
-    +proposal+registration+(e.history||[]).map(h=>'<p>'+esc([h.action,h.at,h.reason].filter(Boolean).join(' · '))+'</p>').join('')
-    +(reviewable?'<div class="actions">'+button('Approve','approve-proposal',id,'primary')+button('Decline','decline-proposal',id)+'</div>':''));
+  showDialog('Proposal review','<div class="proposal-review">'
+   +'<header class="review-hero"><div><p class="review-eyebrow">EVENT PROPOSAL</p><h3>'+esc(e.title)+'</h3><p class="note">'+esc([e.category,campus(e.university)?.[1]].filter(Boolean).join(' - '))+'</p></div>'+status(e.status)+'</header>'
+   +'<section class="review-section"><h3>Event description</h3><p>'+esc(e.description||'No description was provided.')+'</p></section>'
+   +'<section class="review-section"><h3>Event details</h3>'+facts+'</section>'
+   +'<section class="review-section"><h3>Registration and documents</h3><div class="review-registration"><div class="review-resources">'+registration+proposal+'</div>'+qr+'</div></section>'
+   +'<section class="review-section"><h3>Review history</h3>'+history+'</section>'
+   +(reviewable?'<div class="review-actions">'+button('Approve and publish','approve-proposal',id,'primary')+button('Request amendments','request-amendments',id)+button('Decline','decline-proposal',id)+'</div>':'')
+   +'</div>');
+  dialog.classList.add('proposal-review-dialog');
  },
  'approve-proposal':id=>showDialog('Approve proposal',actionForm('decision','<input type="hidden" name="status" value="Published">','Approve and publish',id)),
+ 'request-amendments':id=>showDialog('Request amendments',actionForm('decision','<input type="hidden" name="status" value="Needs amendments">'+field('Changes required','<textarea name="reason" required maxlength="400"></textarea>'),'Send request',id)),
  'decline-proposal':id=>showDialog('Decline proposal',actionForm('decision','<input type="hidden" name="status" value="Rejected">'+field('Reason',input('reason','','required maxlength="400"')),'Decline',id))
 };
 document.addEventListener('click',async ev=>{const n=ev.target.closest('[data-nav]');if(n){ev.preventDefault();closeDrawer();resetTab(n.dataset.nav);return}const b=ev.target.closest('[data-action]');if(!b||b.disabled)return;const fn=actions[b.dataset.action];if(!fn)return;b.disabled=true;try{await fn(b.dataset.id,b)}catch(e){toast(e.message)}finally{b.disabled=false}});
