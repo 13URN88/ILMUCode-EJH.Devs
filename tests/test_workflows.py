@@ -3,6 +3,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from datetime import datetime, timedelta
+
+import httpx
 from fastapi.testclient import TestClient
 
 from eventually.api import create_app
@@ -123,27 +125,72 @@ class WorkflowTests(unittest.TestCase):
         self.act("host","read")
         self.assertEqual(self.state("host")["unread"],0)
 
+    def test_registered_student_can_message_organiser_and_trigger_email(self):
+        event_id = "event-7"
+        host_id = self.state("host")["me"]["id"]
+        admin_id = self.state("admin")["me"]["id"]
+        with self.store.transaction(write=True) as db:
+            db.execute("UPDATE events SET created_by=?,registration_url=? WHERE id=?",
+                       (host_id, "https://example.org/register", event_id))
+        event = next(e for e in self.state("student")["events"] if e["id"] == event_id)
+        mail_settings = {"RESEND_API_KEY": "test-key", "MAIL_FROM": "events@example.test",
+                         "EVENTUALLY_ORIGIN": "http://testserver"}
+        with patch.dict("os.environ", mail_settings), patch("eventually.api.httpx.post") as send:
+            self.act("student", "track", id=event_id)
+            self.act("student", "message-organiser", 403, id=event_id, body="Where is the venue?")
+            send.assert_not_called()
+            before_cutoff = datetime.fromisoformat(event["registration_closes_at"]) - timedelta(seconds=1)
+            with patch("eventually.services.events.utc", side_effect=lambda value=None: utc(value or before_cutoff)):
+                self.act("student", "register", id=event_id)
+            result = self.act("student", "message-organiser", id=event_id,
+                              recipient=admin_id, body="Where is the venue?")
+            self.assertEqual(result, {"recipient": host_id})
+            send.assert_called_once()
+            email = send.call_args.kwargs["json"]
+            self.assertEqual(email["to"], ["host@example.test"])
+            self.assertIn(event["title"], email["text"])
+            self.assertNotIn("Where is the venue?", email["text"])
+
+            send.side_effect = httpx.ConnectError("Email service unavailable")
+            result = self.act("student", "message-organiser", id=event_id, body="What should I bring?")
+            self.assertIn("could not be delivered", result["warning"])
+
+        inbox = self.state("host")
+        self.assertEqual(len(inbox["messages"]), 2)
+        self.assertTrue(any("Where is the venue?" in message["body"] for message in inbox["messages"]))
+        self.assertTrue(any("What should I bring?" in message["body"] for message in inbox["messages"]))
+        self.assertGreater(inbox["unread"], 0)
+        self.assertEqual(self.state("admin")["messages"], [])
+
     def test_proposal_and_achievement(self):
         qr = self.upload("host","qr","image/png")
         paper = self.upload("host","paper","application/pdf")
         day = (datetime.now(MYT)-timedelta(days=1)).date().isoformat()
-        event = self.act("host","post",title="Campus contest",university="UKM",category="Technology",
-                         description="Student presentations",venue="Hall",date=day,time="09:00",deadline=day,
-                         end=day+"T12:00",capacity=20,fee=0,qrKey=qr,fileKey=paper,paper="brief.pdf",
-                         formUrl="https://example.org/register")["id"]
+        proposal = dict(title="Campus contest", university="UKM", category="Technology",
+                        description="Student presentations", venue="Hall", date=day, time="09:00",
+                        end=day+"T12:00", capacity=20, fee=0, qrKey=qr, fileKey=paper, paper="brief.pdf",
+                        formUrl="https://example.org/register")
+        self.act("host", "post", 400, **proposal, contact="+60 12-345 6789")
+        self.act("host", "post", 400, **proposal, organiser_name="Student Organiser", contact="not a phone")
+        event = self.act("host", "post", **proposal, organiser_name="Student Organiser", contact="+60 12-345 6789")["id"]
         self.assertNotIn(event,[e["id"] for e in self.state("student")["events"]])
+        admin_event = next(e for e in self.state("admin")["events"] if e["id"] == event)
+        self.assertEqual(admin_event["organiser_name"], "Student Organiser")
+        self.assertEqual(admin_event["contact"], "+60 12-345 6789")
         self.assertEqual(self.clients["student"].get("/api/file/"+paper).status_code,403)
         self.assertEqual(self.clients["admin"].get("/api/file/"+paper).content,b"test file")
         self.act("admin", "decision", 400, id=event, status="Rejected")
         self.act("student", "decision", 403, id=event, status="Published")
         self.act("admin","decision",id=event,status="Published")
-        earlier = datetime.now(MYT) - timedelta(days=2)
-        with patch("eventually.services.events.utc", return_value=utc(earlier)), \
-             patch("eventually.services.events.date") as event_date:
-            event_date.fromisoformat.return_value = earlier.date() + timedelta(days=1)
-            with patch("eventually.services.events.datetime") as event_datetime:
-                event_datetime.now.return_value = earlier
-                self.act("student", "register", id=event)
+        public_event = next(e for e in self.state("student")["events"] if e["id"] == event)
+        self.assertNotIn("contact", public_event)
+        cutoff = datetime.fromisoformat(day+"T08:58").replace(tzinfo=MYT)
+        self.assertEqual(public_event["registration_closes_at"], utc(cutoff))
+        with patch("eventually.services.events.utc", side_effect=lambda value=None: utc(value or cutoff)):
+            self.act("student", "register", 400, id=event)
+        before_cutoff = cutoff - timedelta(seconds=1)
+        with patch("eventually.services.events.utc", side_effect=lambda value=None: utc(value or before_cutoff)):
+            self.act("student", "register", id=event)
         self.assertTrue(self.state("host")["participation"][0]["registered_at"])
         self.assertEqual(self.state("admin")["participation"], [])
         self.act("student","attendance",id=event,status="Attended")

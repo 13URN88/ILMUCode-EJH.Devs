@@ -14,3 +14,5 @@ For Desktop, [Visit the website](https://ilmucode-ejhdevs.vercel.app).
 2. In Supabase, open **Connect** and copy the **Session pooler** connection string into Vercel's `DATABASE_URL`. Add `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` for the same project. Set `EVENTUALLY_ORIGIN` to your production site URL if you use it to enforce a specific origin.
 3. For a new database, provision Eventually's Supabase base schema, then run [supabase_extensions.sql](eventually/supabase_extensions.sql) in the Supabase SQL Editor. Apply future schema changes there before deploying the code that uses them.
 4. Deploy or redeploy after saving the environment variables. Open `/` to verify the sign-in page loads, then sign in to verify the database connection.
+
+To send organiser email notifications, set `RESEND_API_KEY` and `MAIL_FROM` in Vercel. Use a sender address on a domain verified in Resend. Set `EVENTUALLY_ORIGIN` to include a link back to the app in each notification. Students can still send and receive in-app messages when email is unavailable.

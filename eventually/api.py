@@ -26,7 +26,7 @@ from .supabase_backend import (
 # The frontend's existing operation names are the API contract.
 OPERATIONS = {
     Profiles: {"profile": "edit", "profile-photo": "change_photo", "delete-user": "delete",
-               "theme": "theme", "message": "message", "read": "read"},
+               "theme": "theme", "message": "message", "message-organiser": "message_organiser", "read": "read"},
     Events: {"post": "post", "decision": "decision", "delete-event": "delete"},
     Participation: {"track": "track", "register": "register", "untrack": "untrack", "validate": "validate",
                     "attendance": "record", "achievement": "record"},
@@ -127,17 +127,33 @@ def login_page(message="", mode="signin", error=""):
     return page
 
 
-def email_reviewer(recipient):
-    key, sender, origin = (os.getenv(k) for k in ("RESEND_API_KEY","MAIL_FROM","EVENTUALLY_ORIGIN"))
-    if not (key and sender and origin):
+def send_email(recipient, subject, text):
+    key, sender = (os.getenv(k) for k in ("RESEND_API_KEY", "MAIL_FROM"))
+    if not (key and sender and recipient):
         return
     try:
         result = httpx.post("https://api.resend.com/emails", timeout=8, headers={"Authorization":f"Bearer {key}"},
-                            json={"from":sender,"to":[recipient],"subject":"Eventually. · Achievement awaiting validation",
-                                  "text":f"Open My Events → Validate achievements at {origin} to review the certificate."})
+                            json={"from":sender,"to":[recipient],"subject":subject,"text":text})
         result.raise_for_status()
     except httpx.HTTPError:
+        return False
+    return True
+
+
+def email_reviewer(recipient):
+    origin = os.getenv("EVENTUALLY_ORIGIN")
+    if origin and send_email(recipient, "Eventually. · Achievement awaiting validation",
+                             f"Open My Events → Validate achievements at {origin} to review the certificate.") is False:
         return "Submitted. The verification email could not be delivered."
+
+
+def email_organiser(recipient, title):
+    origin = os.getenv("EVENTUALLY_ORIGIN", "").rstrip("/")
+    text = f'A student sent you a message about "{title}". Open Notifications → Inbox in Eventually to read it and reply.'
+    if origin:
+        text += f"\n\n{origin}"
+    if send_email(recipient, "Eventually. · New message about your event", text) is not True:
+        return "Message sent in the app. The email notification could not be delivered."
 
 
 def create_app(folder: Path | None = None):
@@ -296,6 +312,10 @@ def create_app(folder: Path | None = None):
                                             payload["id"])["email"]
         if recipient:
             warning = email_reviewer(recipient)
+            if warning:
+                result["warning"] = warning
+        if op == "message-organiser":
+            warning = email_organiser(*result.pop("email_notice"))
             if warning:
                 result["warning"] = warning
         return result

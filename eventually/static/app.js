@@ -41,7 +41,7 @@ function saveCalendar(){
 }
 let campusCode='UKM', listMode=false;
 let mapCleanup=()=>{};
-let noticeTimer;
+let noticeTimer, registrationTimer;
 const main=document.querySelector('main'),dialog=document.querySelector('dialog');
 const route=()=>location.hash.slice(1)||'discover';
 const eventById=id=>state.events.find(event=>event.id===id);
@@ -95,7 +95,10 @@ const field=(label,html,full=false)=>'<label class="field'+(full?' full':'')+'">
 const input=(name,value='',attrs='')=>'<input name="'+name+'" value="'+esc(value)+'" '+attrs+'>';
 function proposalForm(id){
   const old=eventById(id)||{};
-  showDialog(id?'Amend event proposal':'New event proposal','<form class="stack" data-form="proposal" data-id="'+esc(id)+'"><div class="fields">'
+  const student=data.me.role!=='admin';
+  const organiserRequired=student?' required':'';
+  showDialog(id?'Amend event proposal':'New event proposal','<form class="stack" data-form="proposal" data-id="'+esc(id)+'">'
+  +'<p class="note">Registration closes 2 minutes before the event starts.</p><div class="fields">'
   +field('Event title',input('title',old.title,'required maxlength="90"'),true)
   +field('University','<select name="university">'+opts(nations,old.university||data.me.university)+'</select>')
   +field('Category','<select name="category">'+opts(categories,old.category)+'</select>')
@@ -106,13 +109,14 @@ function proposalForm(id){
   +field('End date and time (MYT)',input('end',old.ends?new Date(Date.parse(old.ends)+28800000).toISOString().slice(0,16):offset(today,7)+'T12:00','type="datetime-local" required'))
   +field('Capacity',input('capacity',old.capacity||'40','type="number" min="1" max="5000" required'))
   +field('Fee (RM)',input('fee',old.fee||'0','type="number" min="0" max="5000" step=".01" required'))
-  +field('Contact',input('contact',old.contact||data.me.name,'required maxlength="100"'))
+  +field('Student organiser’s name',input('organiser_name',old.organiser_name,'autocomplete="name" maxlength="90"'+organiserRequired))
+  +field('Student organiser’s contact number',input('contact',old.contact,'type="tel" autocomplete="tel" maxlength="'+(student?'30':'100')+'"'+organiserRequired))
   +field('Eligibility',input('eligibility',old.eligibility||'All Malaysian university students','required maxlength="160"'),true)
   +field('Event description','<textarea name="description" required maxlength="1200">'+esc(old.description)+'</textarea>',true)
   +field('External registration URL',input('formUrl',old.formUrl,'type="url" '+(id&&!old.formUrl?'':'required')),true)
   +field('Registration QR image','<input type="file" name="qr" accept="image/png,image/jpeg" '+(id?'':'required')+'>',true)
   +field('Kertas kerja (PDF or DOCX, ≤ 5 MB)','<input name="paper" type="file" accept=".pdf,.docx" '+(id?'':'required')+'>'+(old.paper?'<small>Current file · '+esc(old.paper)+'</small>':''),true)
-  +'</div><p class="note">The administrator can download the proposal for review.</p><p class="note" data-error role="alert"></p><div><button class="btn primary">'+ (data.me.role==='admin'?'Save event':'Submit for review') +'</button></div></form>');
+  +'</div><p class="note">Administrators can see the organiser’s contact number and download the proposal for review.</p><p class="note" data-error role="alert"></p><div><button class="btn primary">'+ (student?'Submit for review':'Save event') +'</button></div></form>');
 }
 
 let data, state, loadNumber=0, groupView='', groupKey='', categoryFilter='', historyTab='mine', profileId='', adminFilter='Submitted';
@@ -123,6 +127,12 @@ const adminNavGroups=[['Explore',['discover','calendar']],['Management',['regist
 let nav=studentNav;
 let activeGuide=null, guideTimer=0, guideSeenFor='';
 const phase=e=>Date.now()<Date.parse(e.starts)?'upcoming':Date.now()<Date.parse(e.ends)?'ongoing':'past';
+const registrationOpen=event=>event?.status==='Published'&&event.formUrl&&Date.now()<Date.parse(event.registration_closes_at);
+function canMessageOrganiser(event){
+ if(event?.status!=='Published'||data.me.role!=='student'||event.owner===data.me.id||person(event.owner)?.role!=='student')return false;
+ const registration=myParticipation().find(record=>record.event_id===event.id);
+ return registration?.registered_at&&(registration.registration_status==null||['Registered','Attended'].includes(registration.registration_status));
+}
 const person=id=>data.profiles.find(p=>p.id===id);
 const fileHref=id=>'/api/file/'+encodeURIComponent(id);
 const eventLink=(e,tab='details',label='View event')=>'<a class="btn compact" href="?event='+encodeURIComponent(e.id)+'&tab='+tab+'#event">'+esc(label)+'</a>';
@@ -175,6 +185,7 @@ function resetTab(page){
 }
 function render(){
  if(!data)return;main.removeAttribute('aria-busy');mapCleanup();mapCleanup=()=>{};
+ clearTimeout(registrationTimer);
  const page=route(),me=data.me;
  nav=me.role==='admin'?adminNav:studentNav;
  applyTheme(me.theme);
@@ -275,10 +286,18 @@ function eventPage(){
  google.search=new URLSearchParams({action:'TEMPLATE',text:e.title,dates:stamp(e.starts)+'/'+stamp(e.ends),ctz:'Asia/Kuala_Lumpur',location:e.venue,details:e.description});
  const tabs=pastDate?'':'<div class="inline">'+eventLink(e,'details','Details')+eventLink(e,'teams','Teams')+'</div>';
  const registration=myParticipation().find(p=>p.event_id===e.id);
- const canRegister=e.formUrl&&phase(e)==='upcoming';
+ const canRegister=registrationOpen(e);
  const registrationAction=canRegister?(registration?.registered_at?status(registration.registration_status==='Waitlisted'?'Waitlisted':'Registration reported'):button('I registered externally','register',e.id)):'';
- const details='<article class="panel stack"><h2>About the event</h2><p>'+esc(e.description)+'</p><p>'+esc([e.association,e.venue,e.time+' MYT'].join(' - '))+'</p><p>'+esc(e.eligibility)+' - '+esc(e.fee?'RM '+e.fee:'Free')+'</p><div class="actions">'+(canRegister?button('Register externally','external',e.id,'primary'):status(e.formUrl?'Registration closed':'Registration link unavailable'))+registrationAction+button(tracked?'Saved to My Events':'Save to My Events','track',e.id,'',tracked?'disabled':'')+'<a class="btn" target="_blank" rel="noopener" href="'+esc(google.href)+'">Add to Google Calendar</a></div>'+(e.qrKey?'<img width="150" alt="Organiser registration QR" src="'+fileHref(e.qrKey)+'">':'')+'</article>';
+ const organiserAction=canMessageOrganiser(e)?button('Message organiser','message-organiser',e.id):'';
+ const details='<article class="panel stack"><h2>About the event</h2><p>'+esc(e.description)+'</p><p>'+esc([e.association,e.venue,e.time+' MYT'].join(' - '))+'</p><p>'+esc(e.eligibility)+' - '+esc(e.fee?'RM '+e.fee:'Free')+'</p><div class="actions">'+(canRegister?button('Register externally','external',e.id,'primary'):status(e.formUrl?'Registration closed':'Registration link unavailable'))+registrationAction+organiserAction+button(tracked?'Saved to My Events':'Save to My Events','track',e.id,'',tracked?'disabled':'')+'<a class="btn" target="_blank" rel="noopener" href="'+esc(google.href)+'">Add to Google Calendar</a></div>'+(canRegister&&e.qrKey?'<img width="150" alt="Organiser registration QR" src="'+fileHref(e.qrKey)+'">':'')+'</article>';
  main.innerHTML=pageTitle(esc(e.title),e.university+' - '+dateText(e.date))+'<div class="stack">'+tabs+(team?teamList(e.id):details)+'</div>';
+ if(canRegister&&!team){
+  const remaining=Math.max(0,Date.parse(e.registration_closes_at)-Date.now());
+  registrationTimer=setTimeout(()=>{
+   if(!registrationOpen(e)&&dialog.open&&dialog.querySelector('[data-registration-link],[data-op="register"]'))dialog.close();
+   render();
+  },Math.min(remaining,2147483647));
+ }
 }
 function myEvents(){
  const me=data.me.id,mine=myParticipation(),toCheck=data.participation.filter(p=>eventById(p.event_id)?.owner===me&&p.verification_status==='pending'&&phase(eventById(p.event_id))==='past');
@@ -342,7 +361,16 @@ function teamsPage(){
  main.innerHTML=(groupView?button('&lsaquo;','teams-back','','back-btn','aria-label="Back to team sections"'):'')+pageTitle('Find a Teammate','Find a team for a campus event.')+'<div class="stack">'+(groupView?'':navs)+body+'</div>';
 }
 function hostForm(id){return actionForm('host','<input type="hidden" name="event" value="'+esc(id)+'">'+field('Team name',input('name','','required maxlength="60"'))+field('Maximum members',input('capacity',3,'type="number" required min="2" max="20"'))+field('Joining policy','<select name="mode"><option value="open">Open to anyone</option><option value="request">Request first; host approves</option></select>')+field('Skills needed',input('skills'))+field('About the team','<textarea name="about" required maxlength="500"></textarea>'),'Publish team')}
-function messages(id){const p=person(id);if(!p)return;const thread=data.messages.filter(m=>m.sender_id===id||m.recipient_id===id);showDialog('Messages · '+p.name,thread.map(m=>row(heading(person(m.sender_id)?.name,m.body))).join('')+actionForm('message',field('Message','<textarea required maxlength="1000" name="body"></textarea>'),'Send',id))}
+function messages(id,eventId=''){
+ const p=person(id);
+ if(!p)return;
+ const thread=data.messages.filter(m=>m.sender_id===id||m.recipient_id===id);
+ const event=eventById(eventId);
+ const subject=event?'<p>About '+esc(event.title)+'</p>':'';
+ const composer=field('Message','<textarea required maxlength="'+(event?800:1000)+'" name="body"></textarea>');
+ showDialog('Messages · '+p.name,subject+thread.map(m=>row(heading(person(m.sender_id)?.name,m.body))).join('')
+  +actionForm(event?'message-organiser':'message',composer,'Send',event?.id||id));
+}
 function notificationsContent(){if(data.me.role==='admin')return section('Updates',empty('No administrator requests are available.'));const senders=[...new Set(data.messages.map(m=>m.sender_id===data.me.id?m.recipient_id:m.sender_id))];return section('Updates',data.notes.map(x=>row(heading(x.message,x.created_at+' UTC'))).join('')||empty('No notifications yet.'))+section('Inbox',senders.map(id=>button(esc(person(id)?.name),'message',id)).join('')||empty('No messages yet.'))}
 function adminProposalsPage(){
  const proposals=state.events.filter(e=>!adminFilter||e.status===adminFilter).sort(byDate).map(e=>row(heading(e.title,[person(e.owner)?.name,dateText(e.date),e.university].filter(Boolean).join(' - '))+status(e.status),button('Review details','review',e.id)+button('Edit proposal','proposal',e.id)+button('Delete event','delete-event',e.id))).join('');
@@ -378,8 +406,19 @@ const actions={
  'map-mode':()=>{listMode=!listMode;render()},campus:id=>{campusCode=id;render()},details:id=>{location.href='?event='+encodeURIComponent(id)+'#event'},
  'clear-calendar':()=>{Object.assign(calendar,{category:'',university:'',mine:false});render()},
  'calendar-mode':id=>{calendar.mode=id;render()},'calendar-today':()=>{calendar.day=today;render()},'calendar-step':id=>{if(calendar.mode==='Month'){const d=new Date(calendar.day.slice(0,7)+'-01T12:00:00Z');d.setUTCMonth(d.getUTCMonth()+Number(id));calendar.day=d.toISOString().slice(0,10)}else calendar.day=offset(calendar.day,Number(id)*(calendar.mode==='Week'?7:1));render()},
- external:id=>{const e=eventById(id);showDialog('Go to that website?', '<p>Register with the event organiser at '+esc(new URL(e.formUrl).hostname)+'.</p><div class="actions">'+button('Cancel','close')+'<a class="btn primary" target="_blank" rel="noopener noreferrer" href="'+esc(e.formUrl)+'">Continue to registration</a></div>')},
- register:id=>showDialog('Confirm registration',actionForm('register','<p>Confirm you registered through the organiser’s form. The organiser can see your confirmation.</p>','Confirm',id)),
+ external:id=>{
+  const e=eventById(id);
+  if(!registrationOpen(e)){render();toast('Registration is closed.');return}
+  showDialog('Go to that website?', '<p>Register with the event organiser at '+esc(new URL(e.formUrl).hostname)+'.</p><div class="actions">'+button('Cancel','close')+'<a class="btn primary" data-registration-link target="_blank" rel="noopener noreferrer" href="'+esc(e.formUrl)+'">Continue to registration</a></div>');
+ },
+ register:id=>{
+  if(!registrationOpen(eventById(id))){render();toast('Registration is closed.');return}
+  showDialog('Confirm registration',actionForm('register','<p>Confirm you registered through the organiser’s form. The organiser can see your confirmation.</p>','Confirm',id));
+ },
+ 'message-organiser':id=>{
+  const event=eventById(id);
+  if(canMessageOrganiser(event))messages(event.owner,event.id);
+ },
  track:async id=>{await mutate('track',{id});render();toast('Saved to My Events.')},
  untrack:id=>showDialog('Remove from My Events?',actionForm('untrack','<p>This removes your participation and achievement record for this event.</p>','Remove entry',id)),
  'history-tab':id=>{historyTab=id;render()},attendance:id=>showDialog('Record attendance',actionForm('attendance',field('Attendance','<select name="status">'+opts(['Attended','Not attended'],myParticipation().find(p=>p.event_id===id)?.attendance_status)+'</select>'),'Save attendance',id)),
@@ -412,7 +451,7 @@ const actions={
    +button('Back to user settings','edit-profile',id),'Delete user',id));
  },
  group:id=>teamRoute('group',id),mine:()=>teamRoute('mine'),'teams-home':()=>teamRoute(''),'event-teams':id=>teamRoute('event',id),
- 'clear-team':()=>{categoryFilter='';render()},host:id=>{if(data.me.role==='admin'){toast('Administrators cannot host teams.');return}teamRoute(id?'host':'host-select',id||'')},message:messages,
+ 'clear-team':()=>{categoryFilter='';render()},host:id=>{if(data.me.role==='admin'){toast('Administrators cannot host teams.');return}teamRoute(id?'host':'host-select',id||'')},message:id=>messages(id),
  'request-join':id=>{const t=data.teams.find(team=>team.id===id);if(t)showDialog('Request to join '+t.name,actionForm('join',field('Message to host','<textarea name="body" required maxlength="850" placeholder="Tell the host why you would like to join"></textarea>'),'Send request',id))},
  join:async id=>{await mutate('join',{id});render();toast('You joined the team.')},leave:async id=>{await mutate('leave',{id});render()},
  'accept-member':async user=>{await mutate('approve',{id:groupKey,user});render()},'decline-member':async user=>{await mutate('reject',{id:groupKey,user});render()},
@@ -421,10 +460,10 @@ const actions={
  review:id=>{
   const e=eventById(id);
   const rows=[
-    ['Organiser',person(e.owner)?.name],['Association',e.association],['Campus',campus(e.university)?.[1]],
+    ['Student organiser',e.organiser_name||person(e.owner)?.name],['Association',e.association],['Campus',campus(e.university)?.[1]],
     ['Venue',e.venue],['Starts',e.starts?new Date(e.starts).toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur'}):''],
     ['Ends',e.ends?new Date(e.ends).toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur'}):''],
-    ['Eligibility',e.eligibility],['Contact',e.contact],
+    ['Eligibility',e.eligibility],['Organiser contact number',e.contact],
     ['Fee','RM '+(e.fee||0)],['Capacity',e.capacity],['Status',e.status]
   ];
   const proposal=e.fileKey
@@ -467,6 +506,10 @@ document.addEventListener('submit',async ev=>{const f=ev.target,op=f.dataset.op|
  const result=await mutate(op,b);if(dialog.open)dialog.close();render();
  if(op==='delete-user')toast('User deleted.');
  if(op==='delete-event')toast('Event removed from Discover and Calendar.');
+ if(op==='message-organiser'){
+  messages(result.recipient,b.id);
+  if(!result.warning)toast('Message sent to the organiser.');
+ }
  if(op==='profile-photo')toast('Profile photo updated.');if(op==='register')toast(result.status==='Waitlisted'?'The event is full. You are on the waitlist.':'Registration recorded in My Events.');if(op==='profile'&&data.me.role!=='admin')actions['public-profile'](b.id);if(op==='profile'&&data.me.role==='admin')toast('User updated.');if(op==='host')teamRoute('group',result.id);if(op==='join'){if(groupView==='group'&&groupKey===b.id)render();else teamRoute('group',b.id);toast('Your team request was sent.')}if(op==='team-message')toast('Message sent to your team.');if(op==='message')messages(b.recipient);if(op==='post')toast(data.me.role==='admin'?'Event saved.':'Proposal submitted. See My Organized Programs for its review status.');
  }catch(e){const err=f.querySelector('[data-error]');if(err)err.textContent=e.message;else toast(e.message)}finally{submit.disabled=false}});
 window.addEventListener('hashchange',()=>{closeDrawer();render()});

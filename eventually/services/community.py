@@ -1,7 +1,14 @@
 """Team membership, host approvals, personal profiles and direct messaging."""
+import json
 from urllib.parse import urlsplit
 
 from ..core import Service, STATES, identifier, require, utc
+
+
+def event_message_text(title, body):
+    text = body.strip() if isinstance(body, str) else ""
+    require(0 < len(text) <= 800, "Enter a message of up to 800 characters.")
+    return f"About {title[:160]}\n\n{text}"
 
 
 class Teams(Service):
@@ -116,6 +123,20 @@ class Profiles(Service):
                         (identifier(),self.actor.id,recipient,body[:1000]))
         sender = self.one("SELECT name FROM users WHERE id=?", self.actor.id)["name"]
         self.note(recipient, f"New message from {sender}")
+
+    def message_organiser(self, b):
+        require(self.actor.role == "student", "Only students can use event messaging.", 403)
+        event = self.event(b["id"])
+        require(event["status"] == "Published", "Event unavailable.", 404)
+        registration = self.one("SELECT registered_at FROM event_participation "
+                                "WHERE user_id=? AND event_id=? AND registered_at IS NOT NULL",
+                                self.actor.id, event["id"])
+        require(registration, "Register for this event to contact the organiser.", 403)
+        organiser = self.one("SELECT id,email FROM users WHERE id=? AND role='student'", event["created_by"])
+        require(organiser and organiser["id"] != self.actor.id, "Student organiser unavailable.", 404)
+        title = json.loads(event["data"])["title"]
+        self.message({"recipient": organiser["id"], "body": event_message_text(title, b.get("body"))})
+        return {"recipient": organiser["id"], "email_notice": (organiser["email"], title)}
 
     def read(self, b):
         self.db.execute("UPDATE notifications SET is_read=1 WHERE user_id=?", (self.actor.id,))

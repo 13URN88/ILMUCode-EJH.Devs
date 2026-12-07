@@ -1,10 +1,31 @@
 """Event proposals, moderation, participation history and verification."""
 import json
 import math
-from datetime import date, datetime
+import re
+from datetime import date, datetime, timedelta
 from urllib.parse import urlsplit
 
 from ..core import CATALOG, MYT, STATES, Service, identifier, require, utc
+
+
+def registration_cutoff(starts):
+    return starts - timedelta(minutes=2)
+
+
+def organiser_fields(payload, previous, *, admin):
+    if admin:
+        name = str(payload.get("organiser_name", "")).strip()[:90] or previous.get("organiser_name", "")
+        contact = str(payload.get("contact", "")).strip()[:100] or previous.get("contact", "")
+    else:
+        name = str(payload.get("organiser_name", "")).strip()
+        raw_contact = payload.get("contact", "")
+        contact = raw_contact.strip() if isinstance(raw_contact, str) else ""
+        require(name and len(name) <= 90 and isinstance(payload.get("organiser_name"), str),
+                "Enter the student organiser’s name.")
+        digits = re.sub(r"[^0-9]", "", contact)
+        require(re.fullmatch(r"\+?[0-9 ().-]{1,29}", contact) and 7 <= len(digits) <= 15,
+                "Enter a valid student organiser contact number.")
+    return {"organiser_name": name, "contact": contact}
 
 
 class Events(Service):
@@ -15,15 +36,16 @@ class Events(Service):
                     "This proposal cannot be edited.", 403)
         previous = json.loads(old["data"]) if old else {}
         data = previous.copy()
-        for key in ("title","university","category","association","venue","date","time","contact",
+        for key in ("title","university","category","association","venue","date","time",
                     "eligibility","description","paper","qrKey","fileKey"):
             data[key] = b.get(key,"").strip()[:1200 if key == "description" else 180] or previous.get(key,"")
-        data["deadline"] = data["date"]
+        data.update(organiser_fields(b, previous, admin=self.actor.admin))
         require(data["university"] in STATES and data["category"] in CATALOG["categories"]
                 and all(data[k] for k in ("title","venue","description")), "Check the event details.")
         start = datetime.fromisoformat(data["date"] + "T" + data["time"])
         end = datetime.fromisoformat(b["end"])
         require(start.tzinfo is None and end.tzinfo is None and end > start, "Check the event dates and times.")
+        data["deadline"] = registration_cutoff(start).date().isoformat()
         registration = b.get("formUrl","").strip()
         link = urlsplit(registration)
         require((link.scheme == "https" and link.hostname and not link.username and not link.password)
@@ -77,9 +99,9 @@ class Participation(Service):
 
     def register(self, b):
         event = self.event(b["id"])
-        event_data = json.loads(event["data"])
-        require(event["status"] == "Published" and event["starts"] > utc(),
-                "Registration is closed.")
+        cutoff = registration_cutoff(datetime.fromisoformat(event["starts"]))
+        require(event["status"] == "Published" and utc() < utc(cutoff),
+                "Registration closes 2 minutes before the event starts.")
         require(event["registration_url"], "External registration is unavailable.")
         self.track(b)
         self.db.execute("UPDATE event_participation SET registered_at=COALESCE(registered_at,?) "

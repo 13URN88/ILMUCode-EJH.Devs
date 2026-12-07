@@ -13,6 +13,8 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from .core import Account, AppError, MYT, require, utc
+from .services.community import event_message_text
+from .services.events import organiser_fields, registration_cutoff
 
 
 BASE = Path(__file__).resolve().parent
@@ -256,6 +258,7 @@ class SupabaseDashboard(SupabaseService):
                 "state": row["state"],
                 "starts": utc(starts_at),
                 "ends": utc(end_at),
+                "registration_closes_at": utc(registration_cutoff(starts_at)),
                 "formUrl": row["registration_url"],
                 "title": row["title"],
                 "category": row["category_name"],
@@ -263,7 +266,7 @@ class SupabaseDashboard(SupabaseService):
                 "venue": row["venue"],
                 "date": row["event_date"].isoformat(),
                 "time": row["event_time"].strftime("%H:%M"),
-                "contact": row["contact"],
+                "contact": row["contact"] if self.actor.admin or str(row["owner_user_id"]) == uid_text else "",
                 "eligibility": row["eligibility"],
                 "description": row["description"],
                 "capacity": row["capacity"],
@@ -413,6 +416,7 @@ class SupabaseEvents(SupabaseService):
                 "association": old["association"], "venue": old["venue"],
                 "date": old["event_date"].isoformat(), "time": old["event_time"].strftime("%H:%M"),
                 "contact": old["contact"],
+                "organiser_name": old["organiser_name"],
                 "eligibility": old["eligibility"], "description": old["description"],
                 "capacity": old["capacity"], "fee": old["fee"],
                 "qrKey": str(old["qr_file_id"]) if old["qr_file_id"] else "",
@@ -421,12 +425,12 @@ class SupabaseEvents(SupabaseService):
             }
         data = previous.copy()
         for key in ("title", "university", "category", "association", "venue", "date", "time",
-                    "contact", "eligibility", "description", "qrKey", "fileKey"):
+                    "eligibility", "description", "qrKey", "fileKey"):
 
             value = str(b.get(key, "") or "").strip()
             value = value[:1200 if key == "description" else 180]
             data[key] = value or previous.get(key, "")
-        data["deadline"] = data["date"]
+        data.update(organiser_fields(b, previous, admin=self.actor.admin))
         campus = self.one("SELECT state FROM public.campuses WHERE campus_code=%s", data["university"])
         category = self.one("SELECT category_name FROM public.event_categories WHERE category_name=%s", data["category"])
         require(campus and category and all(data.get(key) for key in ("title", "venue", "description", "association")),
@@ -471,13 +475,15 @@ class SupabaseEvents(SupabaseService):
             "campus_code=excluded.campus_code,category_name=excluded.category_name,event_date=excluded.event_date,"
             "registration_deadline=excluded.registration_deadline,event_time=excluded.event_time,venue=excluded.venue,"
             "association=excluded.association,capacity=excluded.capacity,fee=excluded.fee,eligibility=excluded.eligibility,"
-            "contact=excluded.contact,status=excluded.status,event_end_at=excluded.event_end_at,"
+            "contact=excluded.contact,organiser_name=excluded.organiser_name,"
+            "status=excluded.status,event_end_at=excluded.event_end_at,"
             "registration_url=excluded.registration_url,qr_file_id=excluded.qr_file_id,"
             "proposal_file_id=excluded.proposal_file_id "
             "WHERE events.deleted_at IS NULL RETURNING event_id",
             event_id, data["title"], data["description"], data["university"], data["category"], starts.date(),
-            starts.date(), starts.time(), data["venue"], data["association"], capacity, fee, data.get("eligibility", ""),
-            data.get("contact", ""), status, owner_id, owner_name, ends.replace(tzinfo=MYT), registration,
+            registration_cutoff(starts).date(), starts.time(), data["venue"], data["association"], capacity, fee,
+            data.get("eligibility", ""), data["contact"], status, owner_id, data["organiser_name"] or owner_name,
+            ends.replace(tzinfo=MYT), registration,
             qr_id, paper_id,
         )
         require(saved, "Event unavailable.", 404)
@@ -529,13 +535,15 @@ class SupabaseParticipation(SupabaseService):
 
     def register(self, b):
         event = self.event(b["id"])
-        require(event["status"] in {"Published", "Approved"} and event["event_date"] >= datetime.now(MYT).date(), "Registration is closed.")
-        require(event["registration_url"], "External registration is unavailable.")
-        locked = self.one("SELECT event_id,occupied,capacity FROM public.events WHERE event_id=%s FOR UPDATE",
-                          event["event_id"])
+        locked = self.one(
+            "SELECT event_date,event_time,status,registration_url,occupied,capacity FROM public.events "
+            "WHERE event_id=%s AND deleted_at IS NULL FOR UPDATE", event["event_id"],
+        )
         require(locked, "Event unavailable.", 404)
-        start = datetime.combine(event["event_date"], event["event_time"]).replace(tzinfo=MYT)
-        require(start > datetime.now(MYT), "Registration is closed.")
+        starts = datetime.combine(locked["event_date"], locked["event_time"]).replace(tzinfo=MYT)
+        require(locked["status"] in {"Published", "Approved"} and datetime.now(MYT) < registration_cutoff(starts),
+                "Registration closes 2 minutes before the event starts.")
+        require(locked["registration_url"], "External registration is unavailable.")
         status = "Waitlisted" if locked["occupied"] >= locked["capacity"] else "Registered"
         user_id = _uuid(self.actor.id)
         self.db.execute(
@@ -905,6 +913,24 @@ class SupabaseProfiles(SupabaseService):
         sender = self.one("SELECT display_name FROM public.profiles WHERE user_id=%s", sender_id)
         self.note(recipient, f"New message from {sender['display_name'] if sender else 'a student'}")
 
+    def message_organiser(self, b):
+        require(self.actor.role == "student", "Only students can use event messaging.", 403)
+        event = self.event(b["id"])
+        require(event["status"] in {"Published", "Approved"}, "Event unavailable.", 404)
+        registration = self.one(
+            "SELECT 1 FROM public.registrations WHERE user_id=%s AND event_id=%s "
+            "AND registered_at IS NOT NULL AND status IN ('Registered','Attended')",
+            _uuid(self.actor.id), event["event_id"],
+        )
+        require(registration, "Register for this event to contact the organiser.", 403)
+        organiser = self.one(
+            "SELECT p.user_id::text AS id,u.email FROM public.profiles p JOIN auth.users u ON u.id=p.user_id "
+            "WHERE p.user_id=%s AND p.role='student'", event["owner_user_id"],
+        )
+        require(organiser and organiser["id"] != self.actor.id, "Student organiser unavailable.", 404)
+        self.message({"recipient": organiser["id"], "body": event_message_text(event["title"], b.get("body"))})
+        return {"recipient": organiser["id"], "email_notice": (organiser["email"], event["title"])}
+
     def read(self, _b):
         user_id = _uuid(self.actor.id)
         self.db.execute("UPDATE public.notifications SET read_at=now() WHERE user_id=%s AND read_at IS NULL", (user_id,))
@@ -962,6 +988,7 @@ SUPABASE_OPERATIONS = {
     "delete-user": (SupabaseProfiles, "delete"),
     "theme": (SupabaseProfiles, "theme"),
     "message": (SupabaseProfiles, "message"),
+    "message-organiser": (SupabaseProfiles, "message_organiser"),
     "read": (SupabaseProfiles, "read"),
     "post": (SupabaseEvents, "post"),
     "decision": (SupabaseEvents, "decision"),
