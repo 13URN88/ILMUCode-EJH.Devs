@@ -479,11 +479,12 @@ class SupabaseEvents(SupabaseService):
         owner_name = profile["display_name"] if profile else ""
         saved = self.one(
             "INSERT INTO public.events (event_id,title,description,campus_code,category_name,event_date,"
-            "registration_deadline,event_time,venue,association,capacity,occupied,fee,eligibility,contact,status,"
+            "event_end_date,registration_deadline,event_time,venue,association,capacity,occupied,fee,eligibility,contact,status,"
             "owner_user_id,organiser_name,event_end_at,registration_url,qr_file_id,proposal_file_id) "
-            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,0,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,0,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
             "ON CONFLICT (event_id) DO UPDATE SET title=excluded.title,description=excluded.description,"
             "campus_code=excluded.campus_code,category_name=excluded.category_name,event_date=excluded.event_date,"
+            "event_end_date=excluded.event_end_date,"
             "registration_deadline=excluded.registration_deadline,event_time=excluded.event_time,venue=excluded.venue,"
             "association=excluded.association,capacity=excluded.capacity,fee=excluded.fee,eligibility=excluded.eligibility,"
             "contact=excluded.contact,organiser_name=excluded.organiser_name,"
@@ -492,7 +493,7 @@ class SupabaseEvents(SupabaseService):
             "proposal_file_id=excluded.proposal_file_id "
             "WHERE events.deleted_at IS NULL RETURNING event_id",
             event_id, data["title"], data["description"], data["university"], data["category"], starts.date(),
-            registration_cutoff(starts).date(), starts.time(), data["venue"], data["association"], capacity, fee,
+            ends.date(), registration_cutoff(starts).date(), starts.time(), data["venue"], data["association"], capacity, fee,
             data.get("eligibility", ""), data["contact"], status, owner_id, data["organiser_name"] or owner_name,
             ends.replace(tzinfo=MYT), registration,
             qr_id, paper_id,
