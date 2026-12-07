@@ -686,11 +686,11 @@ class SupabaseParticipation(SupabaseService):
 
 
 class SupabaseTeams(SupabaseService):
-    def get(self, key):
+    def get(self, key, *, for_update=False):
         team = self.one(
             "SELECT t.* FROM public.eventually_teams t JOIN public.events e USING (event_id) "
             "WHERE t.team_id=%s AND e.status IN ('Published','Approved') AND e.deleted_at IS NULL "
-            "AND e.event_date >= %s",
+            "AND e.event_date >= %s" + (" FOR UPDATE OF t" if for_update else ""),
             _uuid(key, "Team unavailable."), datetime.now(MYT).date(),
         )
         require(team, "Team unavailable.", 404)
@@ -712,12 +712,11 @@ class SupabaseTeams(SupabaseService):
         except (KeyError, TypeError, ValueError):
             raise AppError("Check the team details.") from None
         name = str(b.get("name", "") or "").strip()
-        mode = b.get("mode")
-        require(2 <= capacity <= 20 and name and mode in {"open", "request"}, "Check the team details.")
+        require(2 <= capacity <= 20 and name, "Check the team details.")
         result = self.one(
             "INSERT INTO public.eventually_teams (event_id,host_user_id,name,capacity,join_mode,skills,about) "
-            "VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING team_id::text AS id",
-            event["event_id"], _uuid(self.actor.id), name[:60], capacity, mode,
+            "VALUES (%s,%s,%s,%s,'request',%s,%s) RETURNING team_id::text AS id",
+            event["event_id"], _uuid(self.actor.id), name[:60], capacity,
             str(b.get("skills", "") or "")[:400], str(b.get("about", "") or "")[:500],
         )
         self.db.execute(
@@ -728,7 +727,7 @@ class SupabaseTeams(SupabaseService):
 
     def membership(self, b):
         require(not self.actor.admin, "Team membership is managed by students.", 403)
-        team = self.get(b["id"])
+        team = self.get(b["id"], for_update=True)
         op = b["op"]
         host = str(self.actor.id) == str(team["host_user_id"])
         reviewing = op in {"approve", "reject"}
@@ -778,26 +777,25 @@ class SupabaseTeams(SupabaseService):
                 team_id,
             )["n"]
             require(count < team["capacity"], "The team is full.", 409)
-            status = "approved" if reviewing or team["join_mode"] == "open" else "pending"
+            status = "approved" if op == "approve" else "pending"
         self.db.execute(
             "INSERT INTO public.eventually_team_members (team_id,user_id,status) VALUES (%s,%s,%s) "
             "ON CONFLICT (team_id,user_id) DO UPDATE SET status=excluded.status,joined_at=now()",
             (team_id, user_id, status),
         )
-        if op == "join" and status == "pending":
+        if op == "join":
             body = str(b.get("body", "") or "").strip()
-            require(body, "Add a short message to your request.")
             sender = self.one("SELECT display_name FROM public.profiles WHERE user_id=%s", user_id)
             sender_name = sender["display_name"] if sender else "A student"
-            self.db.execute(
-                "INSERT INTO public.eventually_direct_messages (sender_user_id,recipient_user_id,body) "
-                "VALUES (%s,%s,%s)",
-                (user_id, team["host_user_id"], f"Request to join {team['name']}: {body}"[:1000]),
-            )
+            if body:
+                self.db.execute(
+                    "INSERT INTO public.eventually_direct_messages (sender_user_id,recipient_user_id,body) "
+                    "VALUES (%s,%s,%s)",
+                    (user_id, team["host_user_id"], f"Request to join {team['name']}: {body}"[:1000]),
+                )
             self.note(team["host_user_id"], f"New team request from {sender_name} · {team['name']}")
         else:
-            recipient = user_id if reviewing else team["host_user_id"]
-            self.note(recipient, f"{team['name']} · membership {status}")
+            self.note(user_id, f"{team['name']} · membership {status}")
 
     def team_message(self, b):
         require(not self.actor.admin, "Team chat is available to team members.", 403)

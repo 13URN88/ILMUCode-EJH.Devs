@@ -241,22 +241,20 @@ CREATE POLICY eventually_team_members_read ON public.eventually_team_members
 DROP POLICY IF EXISTS eventually_team_members_insert_self ON public.eventually_team_members;
 CREATE POLICY eventually_team_members_insert_self ON public.eventually_team_members
     FOR INSERT TO authenticated WITH CHECK (
-        (user_id = auth.uid() AND (
+        user_id = auth.uid() AND (
             status = 'pending' OR (status = 'approved' AND EXISTS (
                 SELECT 1 FROM public.eventually_teams t WHERE t.team_id = eventually_team_members.team_id
-                    AND t.join_mode = 'open'
+                    AND t.host_user_id = auth.uid()
             ))
-        )) OR EXISTS (
-            SELECT 1 FROM public.eventually_teams t WHERE t.team_id = eventually_team_members.team_id
-                AND t.host_user_id = auth.uid()
         )
     );
 DROP POLICY IF EXISTS eventually_team_members_update_host_admin ON public.eventually_team_members;
-CREATE POLICY eventually_team_members_update_host_admin ON public.eventually_team_members
-    FOR UPDATE TO authenticated USING (public.is_admin() OR EXISTS (
+DROP POLICY IF EXISTS eventually_team_members_update_host ON public.eventually_team_members;
+CREATE POLICY eventually_team_members_update_host ON public.eventually_team_members
+    FOR UPDATE TO authenticated USING (status = 'pending' AND EXISTS (
         SELECT 1 FROM public.eventually_teams t WHERE t.team_id = eventually_team_members.team_id
             AND t.host_user_id = auth.uid()
-    )) WITH CHECK (public.is_admin() OR EXISTS (
+    )) WITH CHECK (status IN ('approved', 'rejected') AND EXISTS (
         SELECT 1 FROM public.eventually_teams t WHERE t.team_id = eventually_team_members.team_id
             AND t.host_user_id = auth.uid()
     ));
