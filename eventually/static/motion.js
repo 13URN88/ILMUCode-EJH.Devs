@@ -717,7 +717,11 @@
       d.addEventListener('animationend', function (ev) { if (ev.target === d) fin(); }, { once: true });
       setTimeout(fin, 320);
     };
-    d.addEventListener('cancel', function (ev) { ev.preventDefault(); d.close(); });
+    d.addEventListener('cancel', function (ev) {
+      ev.preventDefault();
+      if (d.querySelector('form')) return;
+      d.close();
+    });
     d.addEventListener('click', function (ev) {
       // Click on the dimmed backdrop closes read-only dialogs (never forms: avoids losing typed input).
       if (ev.target !== d || d.querySelector('form')) return;
