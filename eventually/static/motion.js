@@ -477,8 +477,8 @@
     var label = phase(e) === 'ongoing' ? 'Ongoing' : e.date === today ? 'Today' : left ? 'Open' : 'At capacity';
     return '<div class="spot-scrim" data-spot-close></div>'
       + '<section class="spot-panel" role="dialog" aria-modal="true" aria-labelledby="spot-title" tabindex="-1">'
-      + '<div class="poster spot-poster" style="--poster:' + h(colors[e.category] || '#302754') + '"><strong>' + h(e.title) + '</strong>'
-      + '<button type="button" class="btn spot-close" data-spot-close aria-label="Close event details">✕</button></div>'
+      + '<div class="poster spot-poster" hidden></div>'
+      + '<button type="button" class="btn spot-close" data-spot-close aria-label="Close event details">✕</button>'
       + '<div class="spot-body">'
       + '<div class="row" style="--i:0"><span class="tag">' + h(e.category) + '</span>' + status(label) + '</div>'
       + '<h2 id="spot-title" style="--i:1">' + h(e.title) + '</h2>'
@@ -517,6 +517,7 @@
     var overlay = doc.createElement('div');
     overlay.className = 'spot-overlay';
     overlay.innerHTML = eventHTML(e);
+    mountProgrammePoster($('.spot-poster', overlay), e);
     doc.body.append(overlay);
     var panel = $('.spot-panel', overlay), scrim = $('.spot-scrim', overlay);
     var card = cardFor(id);

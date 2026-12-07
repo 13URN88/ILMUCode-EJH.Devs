@@ -121,6 +121,7 @@ async function proposalForm(id){
   +field('Event description','<textarea name="description" required maxlength="1200">'+esc(old.description)+'</textarea>',true)
   +field('External registration URL',input('formUrl',old.formUrl,'type="url" '+(id&&!old.formUrl?'':'required')),true)
   +field('Programme Poster (PNG or JPEG, up to '+uploadLimitMB.qr+' MB)','<input type="file" name="qr" accept="image/png,image/jpeg" '+(id?'':'required')+'>',true)
+  +(old.qrKey?'<p class="field full"><span><a class="btn compact" href="'+fileHref(old.qrKey)+'" target="_blank" rel="noopener">Open current poster</a></span></p>':'')
   +field('Kertas kerja (PDF or DOCX, up to 4 MB)','<input name="paper" type="file" accept=".pdf,.docx" '+(id?'':'required')+'>'+(old.paper?'<small>Current file · '+esc(old.paper)+'</small>':''),true)
   +'</div><p class="note">Administrators can see the organiser’s contact number and download the proposal for review.</p><p class="note" data-error role="alert"></p><div><button class="btn primary">'+ (student?'Submit for review':'Save event') +'</button></div></form>');
   if(session)watchProposalSession(dialog.querySelector('form'),session);
@@ -167,6 +168,20 @@ function canMessageOrganiser(event){
 }
 const person=id=>data.profiles.find(p=>p.id===id);
 const fileHref=id=>'/api/file/'+encodeURIComponent(id);
+function mountProgrammePoster(container,event,lazy=false){
+ if(!event.qrKey)return;
+ const image=document.createElement('img');
+ image.alt='Programme poster for '+event.title;
+ image.loading=lazy?'lazy':'eager';
+ image.decoding='async';
+ image.addEventListener('error',()=>{
+  container.hidden=true;
+  image.remove();
+ },{once:true});
+ container.append(image);
+ container.hidden=false;
+ image.src=fileHref(event.qrKey);
+}
 function programmePosterFigure(event,className){
  const url=fileHref(event.qrKey);
  return '<figure class="'+className+'"><figcaption>Programme Poster</figcaption><a href="'+url+'" target="_blank" rel="noopener"><img src="'+url+'" alt="Programme poster for '+esc(event.title)+'"></a></figure>';

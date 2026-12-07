@@ -35,8 +35,7 @@ function mountCampusHover(stage, eventsFor) {
     const eventCard = event
       ? '<div class="tip-stage">' + (events.length > 1
         ? '<button type="button" class="tip-arrow" data-tip-dir="-1" aria-label="Previous event">‹</button>' : '')
-        + '<a class="poster" style="--poster:' + esc(colors[event.category] || '#302754')
-        + '" href="?event=' + encodeURIComponent(event.id) + '#event"><strong>' + esc(event.title) + '</strong></a>'
+        + '<a class="poster" href="?event=' + encodeURIComponent(event.id) + '#event" hidden></a>'
         + (events.length > 1
           ? '<button type="button" class="tip-arrow" data-tip-dir="1" aria-label="Next event">›</button>' : '')
         + '</div><div class="tip-info"><strong>' + esc(event.title) + '</strong><small>'
@@ -48,6 +47,11 @@ function mountCampusHover(stage, eventsFor) {
     tip.innerHTML = '<div class="tip-head"><strong>' + esc(campusInfo[1]) + '</strong><small>'
       + (event ? (index + 1) + ' / ' + events.length + ' upcoming ' + (events.length === 1 ? 'event' : 'events')
         : '0 upcoming events') + '</small></div>' + eventCard;
+    if (event) {
+      const poster = tip.querySelector('.poster');
+      mountProgrammePoster(poster, event);
+      poster.querySelector('img')?.addEventListener('error',place,{once:true});
+    }
     tip.querySelectorAll('[data-tip-dir]').forEach(button => {
       button.onclick = () => {
         keepOpen();
