@@ -24,6 +24,7 @@ function mountCampusMap(stage, selected, counts, onSelect) {
   function draw() {
     const {width,height}=stage.getBoundingClientRect();
     if(!width||!height) return;
+    const dark=document.documentElement.dataset.theme==='dark';
     const dpr=Math.min(devicePixelRatio||1,2);
     canvas.width=Math.round(width*dpr);
     canvas.height=Math.round(height*dpr);
@@ -37,7 +38,7 @@ function mountCampusMap(stage, selected, counts, onSelect) {
       return [width*.48+view.dx+rx*k,height*.48+view.dy+(ry*Math.cos(view.tilt)-z*Math.sin(view.tilt))*k];
     };
     const gradient=context.createLinearGradient(0,0,width,height);
-    gradient.addColorStop(0,'#e6f2fc');gradient.addColorStop(.54,'#d4e9f9');gradient.addColorStop(1,'#eef7ff');
+    gradient.addColorStop(0,dark?'#111b34':'#e6f2fc');gradient.addColorStop(.54,dark?'#16304b':'#d4e9f9');gradient.addColorStop(1,dark?'#101a34':'#eef7ff');
     context.fillStyle=gradient;context.fillRect(0,0,width,height);
     const stroke=(points,color)=>{
       context.beginPath();
@@ -53,28 +54,28 @@ function mountCampusMap(stage, selected, counts, onSelect) {
       if(line){context.strokeStyle=line;context.stroke();}
     };
     for(const [isMalaysia,ring] of window.geography.filter(([malaysia])=>!malaysia)){
-      polygon(ring.map(([x,y])=>project(x,y)), '#e8ecea','#9caeae');
+      polygon(ring.map(([x,y])=>project(x,y)), dark?'#263752':'#e8ecea',dark?'#4b5d76':'#9caeae');
     }
     const thickness=scale*.21;
     for(const [,ring] of window.geography.filter(([malaysia])=>malaysia)){
       const base=ring.map(([x,y])=>project(x,y));
       const top=ring.map(([x,y])=>project(x,y,thickness));
-      for(let i=1;i<ring.length;i++) polygon([base[i-1],base[i],top[i],top[i-1]],'#82b9aa');
-      polygon(top,'#b0e0cf','#4f8e81');
+      for(let i=1;i<ring.length;i++) polygon([base[i-1],base[i],top[i],top[i-1]],dark?'#463f76':'#82b9aa');
+      polygon(top,dark?'#67588d':'#b0e0cf',dark?'#ad9ad6':'#4f8e81');
     }
     context.textAlign='center';
     context.font=width<500?'600 8px system-ui':'650 10px system-ui';
     for(const [name,x,y] of labels){
       const [px,py]=project(x,y);
-      context.fillStyle=name==='SOUTH CHINA SEA'?'#486a8b':'#345265';
+      context.fillStyle=dark?(name==='SOUTH CHINA SEA'?'#89a4c5':'#c1c9dc'):(name==='SOUTH CHINA SEA'?'#486a8b':'#345265');
       context.fillText(name,px,py);
     }
     campuses.forEach(([code,, ,x,y],i)=>{
       const [px,py]=project(x,y,thickness);
       const nudge=code==='UM'?-20:code==='UKM'?15:code==='UTP'?16:0;
       const pyOffset=code==='UM'?-5:code==='UKM'?10:code==='UTP'?-5:0;
-      context.fillStyle='#315ecb';context.beginPath();context.arc(px,py,2,0,2*Math.PI);context.fill();
-      if(nudge) stroke([[px,py],[px+nudge,py+pyOffset]],'#ded2ff');
+      context.fillStyle=dark?'#d6cbff':'#315ecb';context.beginPath();context.arc(px,py,2,0,2*Math.PI);context.fill();
+      if(nudge) stroke([[px,py],[px+nudge,py+pyOffset]],dark?'#ded2ff':'#315ecb');
       const pin=buttons[i];
       pin.style.left=(px+nudge)+'px';pin.style.top=(py+pyOffset)+'px';
       pin.hidden=px<0||py<0||px>width||py>height;

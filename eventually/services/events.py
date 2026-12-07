@@ -15,15 +15,15 @@ class Events(Service):
                     "This proposal cannot be edited.", 403)
         previous = json.loads(old["data"]) if old else {}
         data = previous.copy()
-        for key in ("title","university","category","association","venue","date","time","deadline","contact",
+        for key in ("title","university","category","association","venue","date","time","contact",
                     "eligibility","description","paper","qrKey","fileKey"):
             data[key] = b.get(key,"").strip()[:1200 if key == "description" else 180] or previous.get(key,"")
+        data["deadline"] = data["date"]
         require(data["university"] in STATES and data["category"] in CATALOG["categories"]
                 and all(data[k] for k in ("title","venue","description")), "Check the event details.")
         start = datetime.fromisoformat(data["date"] + "T" + data["time"])
         end = datetime.fromisoformat(b["end"])
-        require(start.tzinfo is None and end.tzinfo is None and end > start and
-                date.fromisoformat(data["deadline"]) <= start.date(), "Check the event dates and times.")
+        require(start.tzinfo is None and end.tzinfo is None and end > start, "Check the event dates and times.")
         registration = b.get("formUrl","").strip()
         link = urlsplit(registration)
         require((link.scheme == "https" and link.hostname and not link.username and not link.password)
@@ -71,14 +71,14 @@ class Participation(Service):
     def track(self, b):
         event = self.event(b["id"])
         require(event["status"] == "Published","Event unavailable.")
-        self.db.execute("INSERT OR IGNORE INTO event_participation(id,user_id,event_id) VALUES(?,?,?)",
+        self.db.execute("INSERT INTO event_participation(id,user_id,event_id) VALUES(?,?,?) "
+                        "ON CONFLICT(user_id,event_id) DO NOTHING",
                         (identifier(),self.actor.id,event["id"]))
 
     def register(self, b):
         event = self.event(b["id"])
         event_data = json.loads(event["data"])
-        require(event["status"] == "Published" and event["starts"] > utc()
-                and date.fromisoformat(event_data["deadline"]) >= datetime.now(MYT).date(),
+        require(event["status"] == "Published" and event["starts"] > utc(),
                 "Registration is closed.")
         require(event["registration_url"], "External registration is unavailable.")
         self.track(b)

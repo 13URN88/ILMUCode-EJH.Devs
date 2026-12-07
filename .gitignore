@@ -11,6 +11,7 @@
 *.sqlite3-*
 *.db
 *.db-*
+resources/
 
 # Python environments and generated caches
 .venv/

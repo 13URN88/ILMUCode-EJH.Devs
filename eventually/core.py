@@ -10,8 +10,11 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
+from dotenv import load_dotenv
+
 BASE = Path(__file__).resolve().parent
 RESOURCES = BASE / "resources"
+load_dotenv(BASE.parent / ".env")
 CATALOG = json.loads((RESOURCES / "catalog.json").read_text())
 STATES = {campus[0]: campus[2] for campus in CATALOG["campuses"]}
 MYT = timezone(timedelta(hours=8))
@@ -50,6 +53,8 @@ class Account:
 
 class Database:
     def __init__(self, folder=None):
+        # This store is reserved for isolated tests. The deployed app uses
+        # SupabaseDatabase and the public schema from the supplied SQL.
         self.folder = Path(folder or os.getenv("EVENTUALLY_DATA") or BASE.parent / "var").resolve()
         self.path = self.folder / "eventually.sqlite3"
 
@@ -80,6 +85,11 @@ class Database:
                 if db.execute("PRAGMA user_version").fetchone()[0] == 1:
                     db.execute("ALTER TABLE event_participation ADD COLUMN registered_at TEXT")
                     db.execute("PRAGMA user_version=2")
+                if db.execute("PRAGMA user_version").fetchone()[0] == 2:
+                    db.execute("ALTER TABLE users ADD COLUMN supabase_user_id TEXT")
+                    db.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_supabase_user_id "
+                               "ON users(supabase_user_id) WHERE supabase_user_id IS NOT NULL")
+                    db.execute("PRAGMA user_version=3")
 
     def _seed(self, db):
         sample = json.loads((RESOURCES / "demo.json").read_text())

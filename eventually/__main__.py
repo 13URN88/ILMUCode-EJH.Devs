@@ -1,29 +1,27 @@
-"""Provision a local account without putting its password on the command line."""
+"""Manage roles for accounts stored in Supabase Auth."""
 import argparse
-from getpass import getpass
-from .auth import Accounts
-from .core import AppError, Database
+
+from .supabase_backend import SupabaseDatabase
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Create an Eventually. account")
-    parser.add_argument("command", choices=["create-user"])
-    parser.add_argument("usertag")
-    parser.add_argument("--role", choices=["student","admin"], default="student")
-    parser.add_argument("--name",required=True)
-    parser.add_argument("--email",required=True)
+    parser = argparse.ArgumentParser(description="Manage Eventually. Supabase profiles")
+    parser.add_argument("command", choices=["set-role"])
+    parser.add_argument("email")
+    parser.add_argument("--role", choices=["student", "admin"], required=True)
     args = parser.parse_args()
-    password = getpass("Choose a password (at least 10 characters): ")
-    if password != getpass("Confirm password: "):
-        parser.exit(1,"Passwords differ.\n")
-    store = Database()
+
+    store = SupabaseDatabase()
     store.initialize()
-    try:
-        with store.transaction(write=True) as db:
-            Accounts(db).create(args.usertag,args.name,args.email,args.role,password)
-    except AppError as exc:
-        parser.exit(1,exc.message+"\n")
-    print(f"Created {args.role} account {args.usertag}.")
+    with store.transaction(write=True) as db:
+        row = db.execute(
+            "UPDATE public.profiles p SET role=%s FROM auth.users u "
+            "WHERE u.id=p.user_id AND lower(u.email)=lower(%s) RETURNING p.user_id",
+            (args.role, args.email.strip()),
+        ).fetchone()
+    if not row:
+        parser.exit(1, "No Supabase profile found for that email.\n")
+    print(f"Set {args.email} to the {args.role} role.")
 
 
 if __name__ == "__main__":
